@@ -6,6 +6,8 @@ const http = require("http");
 let nextProcess;
 let mainWindow;
 let alarmWindow;
+const appUrl = (process.env.AURELION_APP_URL || "https://focusflow-blue-nine.vercel.app").replace(/\/$/, "");
+const isRemoteApp = /^https:\/\//i.test(appUrl);
 
 Menu.setApplicationMenu(null);
 
@@ -28,7 +30,7 @@ function createWindow() {
     x: display.workArea.x + display.workArea.width - 420,
     y: display.workArea.y + 32,
   });
-  mainWindow.loadURL("http://localhost:3000/?desktop=1");
+  mainWindow.loadURL(`${appUrl}/?desktop=1`);
   mainWindow.on("closed", () => { mainWindow = null; });
 }
 
@@ -48,13 +50,13 @@ function createAlarmWindow() {
     backgroundColor: "#00000000",
     webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true },
   });
-  alarmWindow.loadURL("http://localhost:3000/?alarm=1");
+  alarmWindow.loadURL(`${appUrl}/?alarm=1`);
   alarmWindow.setAlwaysOnTop(true, "floating");
   alarmWindow.on("closed", () => { alarmWindow = null; });
 }
 
 app.whenReady().then(() => {
-  if (!app.isPackaged) {
+  if (!isRemoteApp && !app.isPackaged) {
     const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
     nextProcess = spawn(npmCommand, ["run", "dev"], {
       cwd: path.resolve(__dirname, ".."),
@@ -64,7 +66,8 @@ app.whenReady().then(() => {
     });
     nextProcess.on("error", (error) => console.error("Unable to start Next.js:", error));
   }
-  waitForNext("http://localhost:3000", createWindow);
+  if (isRemoteApp || app.isPackaged) createWindow();
+  else waitForNext(`${appUrl}`, createWindow);
   ipcMain.on("window:minimize", () => mainWindow?.minimize());
   ipcMain.on("window:show-main", () => {
     if (!mainWindow || mainWindow.isDestroyed()) {
@@ -83,7 +86,7 @@ app.whenReady().then(() => {
   ipcMain.on("window:always-on-top", (_, value) => mainWindow?.setAlwaysOnTop(Boolean(value), "floating"));
   ipcMain.on("window:sign-in", () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    mainWindow.loadURL("http://localhost:3000/login");
+    mainWindow.loadURL(`${appUrl}/login`);
     mainWindow.show();
     mainWindow.focus();
     mainWindow.once("closed", () => { mainWindow = null; });
