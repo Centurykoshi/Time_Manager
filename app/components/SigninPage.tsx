@@ -45,12 +45,11 @@ const SignInPage = () => {
             if (desktop) {
                 const oauthUrl = (result as { data?: { url?: string } }).data?.url;
                 if (!oauthUrl) throw new Error("Google did not return a sign-in link.");
-                if (typeof desktop.openExternal === "function") {
-                    const opened = await desktop.openExternal(oauthUrl);
-                    if (!opened) throw new Error("Could not open the system browser.");
-                } else {
-                    window.open(oauthUrl, "_blank", "noopener,noreferrer");
+                if (typeof desktop.openExternal !== "function") {
+                    throw new Error("Update the FocusFlow desktop app to open Google sign-in in your default browser.");
                 }
+                const opened = await desktop.openExternal(oauthUrl);
+                if (!opened) throw new Error("Could not open the system browser.");
             }
 
             toast.success("Redirecting...", {
