@@ -1,5 +1,5 @@
-const { app, BrowserWindow, ipcMain, screen, Menu, shell } = require("electron");
-const { spawn } = require("child_process");
+const { app, BrowserWindow, ipcMain, Menu, shell } = require("electron");
+const { spawn, execFileSync } = require("child_process");
 const path = require("path");
 const http = require("http");
 
@@ -14,6 +14,14 @@ Menu.setApplicationMenu(null);
 const hasInstanceLock = app.requestSingleInstanceLock();
 if (!hasInstanceLock) app.quit();
 
+function focusMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.maximize();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
 function handleAuthLink(rawUrl) {
   if (!rawUrl || !rawUrl.startsWith("focusflow://auth")) return;
   let parsed;
@@ -25,8 +33,7 @@ function handleAuthLink(rawUrl) {
   pendingAuthUrl = `${appUrl}/desktop-auth/complete?token=${encodeURIComponent(token)}&returnTo=${encodeURIComponent(safeReturnTo)}`;
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.loadURL(pendingAuthUrl);
-    mainWindow.show();
-    mainWindow.focus();
+    focusMainWindow();
     pendingAuthUrl = undefined;
   }
 }
@@ -34,7 +41,7 @@ function handleAuthLink(rawUrl) {
 app.on("second-instance", (_event, argv) => {
   const authUrl = argv.find((arg) => arg.startsWith("focusflow://auth"));
   if (authUrl) handleAuthLink(authUrl);
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.focus();
+  focusMainWindow();
 });
 app.on("open-url", (event, url) => {
   event.preventDefault();
@@ -46,19 +53,41 @@ function waitForNext(url, callback) {
   request.on("error", () => setTimeout(() => waitForNext(url, callback), 500));
 }
 
+function registerWindowsProtocol() {
+  if (process.platform !== "win32") return;
+  const protocolKey = "HKCU\\Software\\Classes\\focusflow";
+  const executable = process.execPath;
+  const command = process.defaultApp
+    ? `"${executable}" "${path.resolve(__dirname, "main.cjs")}" "%1"`
+    : `"${executable}" "%1"`;
+  const values = [
+    [protocolKey, "/ve", "/d", "URL:FocusFlow Authentication"],
+    [protocolKey, "/v", "URL Protocol", "/d", ""],
+    [`${protocolKey}\\DefaultIcon`, "/ve", "/d", `"${executable}",0`],
+    [`${protocolKey}\\shell\\open\\command`, "/ve", "/d", command],
+  ];
+
+  try {
+    for (const [key, ...args] of values) {
+      execFileSync("reg.exe", ["add", key, ...args, "/f"], { stdio: "ignore" });
+    }
+    console.info("Registered focusflow:// URL handler for this Windows user.");
+  } catch (error) {
+    console.error("Unable to register focusflow:// URL handler:", error);
+  }
+}
+
 function createWindow() {
-  const display = screen.getPrimaryDisplay();
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 860,
     minWidth: 900,
     minHeight: 640,
+    show: false,
     frame: true,
     resizable: true,
     backgroundColor: "#2d241b",
     webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true },
-    x: display.workArea.x + display.workArea.width - 420,
-    y: display.workArea.y + 32,
   });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     try {
@@ -71,6 +100,8 @@ function createWindow() {
     }
     return { action: "deny" };
   });
+  mainWindow.maximize();
+  mainWindow.once("ready-to-show", focusMainWindow);
   mainWindow.loadURL(pendingAuthUrl || `${appUrl}/?desktop=1`);
   pendingAuthUrl = undefined;
   mainWindow.on("closed", () => { mainWindow = null; });
@@ -98,6 +129,7 @@ function createAlarmWindow() {
 }
 
 app.whenReady().then(() => {
+  registerWindowsProtocol();
   if (!hasInstanceLock) return;
   if (process.defaultApp) {
     const registered = app.setAsDefaultProtocolClient("focusflow", process.execPath, [path.resolve(__dirname, "main.cjs")]);
@@ -134,23 +166,16 @@ app.whenReady().then(() => {
   ipcMain.on("window:show-main", () => {
     if (!mainWindow || mainWindow.isDestroyed()) {
       createWindow();
-      mainWindow.once("ready-to-show", () => {
-        mainWindow?.show();
-        mainWindow?.focus();
-      });
       return;
     }
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-    mainWindow.focus();
+    focusMainWindow();
   });
   ipcMain.on("window:close", () => mainWindow?.hide());
   ipcMain.on("window:always-on-top", (_, value) => mainWindow?.setAlwaysOnTop(Boolean(value), "floating"));
   ipcMain.on("window:sign-in", () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     mainWindow.loadURL(`${appUrl}/login`);
-    mainWindow.show();
-    mainWindow.focus();
+    focusMainWindow();
     mainWindow.once("closed", () => { mainWindow = null; });
   });
   ipcMain.on("alarm:open", () => { mainWindow?.minimize(); createAlarmWindow(); });
