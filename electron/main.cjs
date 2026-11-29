@@ -99,10 +99,12 @@ function createAlarmWindow() {
 
 app.whenReady().then(() => {
   if (!hasInstanceLock) return;
-  if (process.defaultApp && process.argv.length >= 2) {
-    app.setAsDefaultProtocolClient("focusflow", process.execPath, [path.resolve(process.argv[1])]);
+  if (process.defaultApp) {
+    const registered = app.setAsDefaultProtocolClient("focusflow", process.execPath, [path.resolve(__dirname, "main.cjs")]);
+    console.info("Registered focusflow:// development handler:", registered);
   } else {
-    app.setAsDefaultProtocolClient("focusflow");
+    const registered = app.setAsDefaultProtocolClient("focusflow");
+    console.info("Registered focusflow:// handler:", registered);
   }
   if (!isRemoteApp && !app.isPackaged) {
     const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";

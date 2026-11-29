@@ -9,6 +9,7 @@ function DesktopAuthContent() {
   const router = useRouter();
   const started = useRef(false);
   const [message, setMessage] = useState("Connecting FocusFlow…");
+  const [handoffUrl, setHandoffUrl] = useState<string | null>(null);
   const isComplete = params.has("token");
 
   useEffect(() => {
@@ -35,6 +36,7 @@ function DesktopAuthContent() {
         link.searchParams.set("token", result.data.token);
         link.searchParams.set("returnTo", safeReturnTo);
         setMessage("Sign-in complete. Returning to the FocusFlow app…");
+        setHandoffUrl(link.toString());
         window.location.assign(link.toString());
       } catch (error) {
         setMessage(error instanceof Error ? error.message : "Could not finish signing in.");
@@ -46,7 +48,17 @@ function DesktopAuthContent() {
 
   return (
     <main className="min-h-screen flex items-center justify-center p-6 text-center">
-      <p className="text-sm text-muted-foreground">{message}</p>
+      <div className="space-y-3">
+        <p className="text-sm text-muted-foreground">{message}</p>
+        {handoffUrl && (
+          <a
+            href={handoffUrl}
+            className="inline-flex rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+          >
+            Open FocusFlow
+          </a>
+        )}
+      </div>
     </main>
   );
 }
