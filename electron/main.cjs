@@ -30,7 +30,7 @@ function handleAuthLink(rawUrl) {
   if (!token) return;
   const returnTo = parsed.searchParams.get("returnTo") || "/";
   const safeReturnTo = returnTo.startsWith("/") && !returnTo.startsWith("//") ? returnTo : "/";
-  pendingAuthUrl = `${appUrl}/desktop-auth/complete?token=${encodeURIComponent(token)}&returnTo=${encodeURIComponent(safeReturnTo)}`;
+  pendingAuthUrl = `${appUrl}/desktop-auth?token=${encodeURIComponent(token)}&returnTo=${encodeURIComponent(safeReturnTo)}`;
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.loadURL(pendingAuthUrl);
     focusMainWindow();
