@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, screen, Menu } = require("electron");
+const { app, BrowserWindow, ipcMain, screen, Menu, shell } = require("electron");
 const { spawn } = require("child_process");
 const path = require("path");
 const http = require("http");
@@ -6,8 +6,40 @@ const http = require("http");
 let nextProcess;
 let mainWindow;
 let alarmWindow;
+let pendingAuthUrl;
+const appUrl = (process.env.AURELION_APP_URL || "https://focusflow-blue-nine.vercel.app").replace(/\/$/, "");
+const isRemoteApp = /^https:\/\//i.test(appUrl);
 
 Menu.setApplicationMenu(null);
+const hasInstanceLock = app.requestSingleInstanceLock();
+if (!hasInstanceLock) app.quit();
+
+function handleAuthLink(rawUrl) {
+  if (!rawUrl || !rawUrl.startsWith("focusflow://auth")) return;
+  let parsed;
+  try { parsed = new URL(rawUrl); } catch { return; }
+  const token = parsed.searchParams.get("token");
+  if (!token) return;
+  const returnTo = parsed.searchParams.get("returnTo") || "/";
+  const safeReturnTo = returnTo.startsWith("/") && !returnTo.startsWith("//") ? returnTo : "/";
+  pendingAuthUrl = `${appUrl}/desktop-auth/complete?token=${encodeURIComponent(token)}&returnTo=${encodeURIComponent(safeReturnTo)}`;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.loadURL(pendingAuthUrl);
+    mainWindow.show();
+    mainWindow.focus();
+    pendingAuthUrl = undefined;
+  }
+}
+
+app.on("second-instance", (_event, argv) => {
+  const authUrl = argv.find((arg) => arg.startsWith("focusflow://auth"));
+  if (authUrl) handleAuthLink(authUrl);
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.focus();
+});
+app.on("open-url", (event, url) => {
+  event.preventDefault();
+  handleAuthLink(url);
+});
 
 function waitForNext(url, callback) {
   const request = http.get(url, () => callback());
@@ -28,7 +60,8 @@ function createWindow() {
     x: display.workArea.x + display.workArea.width - 420,
     y: display.workArea.y + 32,
   });
-  mainWindow.loadURL("http://localhost:3000/?desktop=1");
+  mainWindow.loadURL(pendingAuthUrl || `${appUrl}/?desktop=1`);
+  pendingAuthUrl = undefined;
   mainWindow.on("closed", () => { mainWindow = null; });
 }
 
@@ -48,13 +81,19 @@ function createAlarmWindow() {
     backgroundColor: "#00000000",
     webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true },
   });
-  alarmWindow.loadURL("http://localhost:3000/?alarm=1");
+  alarmWindow.loadURL(`${appUrl}/?alarm=1`);
   alarmWindow.setAlwaysOnTop(true, "floating");
   alarmWindow.on("closed", () => { alarmWindow = null; });
 }
 
 app.whenReady().then(() => {
-  if (!app.isPackaged) {
+  if (!hasInstanceLock) return;
+  if (process.defaultApp && process.argv.length >= 2) {
+    app.setAsDefaultProtocolClient("focusflow", process.execPath, [path.resolve(process.argv[1])]);
+  } else {
+    app.setAsDefaultProtocolClient("focusflow");
+  }
+  if (!isRemoteApp && !app.isPackaged) {
     const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
     nextProcess = spawn(npmCommand, ["run", "dev"], {
       cwd: path.resolve(__dirname, ".."),
@@ -64,7 +103,18 @@ app.whenReady().then(() => {
     });
     nextProcess.on("error", (error) => console.error("Unable to start Next.js:", error));
   }
-  waitForNext("http://localhost:3000", createWindow);
+  if (isRemoteApp || app.isPackaged) createWindow();
+  else waitForNext(`${appUrl}`, createWindow);
+  const startupAuthUrl = process.argv.find((arg) => arg.startsWith("focusflow://auth"));
+  if (startupAuthUrl) handleAuthLink(startupAuthUrl);
+  ipcMain.handle("auth:open-external", async (_event, rawUrl) => {
+    try {
+      const target = new URL(rawUrl);
+      if (target.protocol !== "https:" || target.origin !== appUrl) return false;
+      await shell.openExternal(target.toString());
+      return true;
+    } catch { return false; }
+  });
   ipcMain.on("window:minimize", () => mainWindow?.minimize());
   ipcMain.on("window:show-main", () => {
     if (!mainWindow || mainWindow.isDestroyed()) {
@@ -83,7 +133,7 @@ app.whenReady().then(() => {
   ipcMain.on("window:always-on-top", (_, value) => mainWindow?.setAlwaysOnTop(Boolean(value), "floating"));
   ipcMain.on("window:sign-in", () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    mainWindow.loadURL("http://localhost:3000/login");
+    mainWindow.loadURL(`${appUrl}/login`);
     mainWindow.show();
     mainWindow.focus();
     mainWindow.once("closed", () => { mainWindow = null; });

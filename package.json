@@ -1,5 +1,7 @@
 {
   "name": "my",
+  "productName": "FocusFlow",
+  "main": "electron/main.cjs",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -7,7 +9,8 @@
     "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint",
-    "electron:dev": "set ELECTRON_RUN_AS_NODE=&& electron --no-sandbox electron/main.cjs"
+    "electron:dev": "set ELECTRON_RUN_AS_NODE=&& electron --no-sandbox electron/main.cjs",
+    "electron:build": "set ELECTRON_RUN_AS_NODE=&& electron-builder --win nsis"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^6.19.3",
@@ -35,11 +38,40 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
     "eslint": "^9",
     "eslint-config-next": "16.2.4",
     "prisma": "^6.19.3",
     "shadcn": "^4.4.0",
     "tailwindcss": "^4",
     "typescript": "^5"
+  },
+  "build": {
+    "appId": "com.focusflow.desktop",
+    "productName": "FocusFlow",
+    "protocols": [
+      {
+        "name": "FocusFlow Authentication",
+        "schemes": ["focusflow"]
+      }
+    ],
+    "directories": {
+      "app": "electron",
+      "output": "dist"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
   }
 }

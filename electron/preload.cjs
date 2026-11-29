@@ -11,4 +11,5 @@ contextBridge.exposeInMainWorld("aurelionDesktop", {
   expandAlarm: () => ipcRenderer.send("alarm:expand"),
   openMainForSignIn: () => ipcRenderer.send("window:sign-in"),
   openMain: () => ipcRenderer.send("window:show-main"),
+  openExternal: (url) => ipcRenderer.invoke("auth:open-external", url),
 });
