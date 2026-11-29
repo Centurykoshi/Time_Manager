@@ -4,6 +4,7 @@ import "./globals.css";
 import { ThemeProvider } from "./components/ThemeProvider";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { Toaster } from "sonner";
+import { HomeShortcut } from "./components/HomeShortcut";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-sans" });
 
@@ -22,6 +23,7 @@ export default function RootLayout({
       <body>
         <ThemeProvider>
           <TooltipProvider>
+            <HomeShortcut />
             {children}
             <Toaster
               position="top-right"
