@@ -49,6 +49,12 @@
   "build": {
     "appId": "com.focusflow.desktop",
     "productName": "FocusFlow",
+    "protocols": [
+      {
+        "name": "FocusFlow Authentication",
+        "schemes": ["focusflow"]
+      }
+    ],
     "directories": {
       "app": "electron",
       "output": "dist"
