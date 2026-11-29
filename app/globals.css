@@ -8,9 +8,9 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --background: oklch(1.0000 0 0);
-  --foreground: oklch(0.2686 0 0);
-  --card: oklch(1.0000 0 0);
+  --background: oklch(0.985 0.012 85);
+  --foreground: oklch(0.27 0.025 55);
+  --card: oklch(0.995 0.009 85);
   --card-foreground: oklch(0.2686 0 0);
   --popover: oklch(1.0000 0 0);
   --popover-foreground: oklch(0.2686 0 0);
@@ -19,13 +19,13 @@
   --secondary: oklch(0.9670 0.0029 264.5419);
   --secondary-foreground: oklch(0.4461 0.0263 256.8018);
   --muted: oklch(0.9846 0.0017 247.8389);
-  --muted-foreground: oklch(0.5510 0.0234 264.3637);
-  --accent: oklch(0.9869 0.0214 95.2774);
+  --muted-foreground: oklch(0.52 0.035 62);
+  --accent: oklch(0.96 0.045 92);
   --accent-foreground: oklch(0.4732 0.1247 46.2007);
   --destructive: oklch(0.6368 0.2078 25.3313);
   --destructive-foreground: oklch(1.0000 0 0);
-  --border: oklch(0.9276 0.0058 264.5313);
-  --input: oklch(0.9276 0.0058 264.5313);
+  --border: oklch(0.90 0.025 78);
+  --input: oklch(0.90 0.025 78);
   --ring: oklch(0.7686 0.1647 70.0804);
   --chart-1: oklch(0.7686 0.1647 70.0804);
   --chart-2: oklch(0.6658 0.1574 58.3183);
@@ -65,9 +65,9 @@
 }
 
 .dark {
-  --background: oklch(0.2046 0 0);
-  --foreground: oklch(0.9219 0 0);
-  --card: oklch(0.2686 0 0);
+  --background: oklch(0.17 0.022 62);
+  --foreground: oklch(0.93 0.025 88);
+  --card: oklch(0.215 0.027 62);
   --card-foreground: oklch(0.9219 0 0);
   --popover: oklch(0.2686 0 0);
   --popover-foreground: oklch(0.9219 0 0);
@@ -76,13 +76,13 @@
   --secondary: oklch(0.2686 0 0);
   --secondary-foreground: oklch(0.9219 0 0);
   --muted: oklch(0.2393 0 0);
-  --muted-foreground: oklch(0.7155 0 0);
-  --accent: oklch(0.4732 0.1247 46.2007);
+  --muted-foreground: oklch(0.72 0.035 78);
+  --accent: oklch(0.38 0.08 65);
   --accent-foreground: oklch(0.9243 0.1151 95.7459);
   --destructive: oklch(0.6368 0.2078 25.3313);
   --destructive-foreground: oklch(1.0000 0 0);
-  --border: oklch(0.3715 0 0);
-  --input: oklch(0.3715 0 0);
+  --border: oklch(0.34 0.035 62);
+  --input: oklch(0.34 0.035 62);
   --ring: oklch(0.7686 0.1647 70.0804);
   --chart-1: oklch(0.8369 0.1644 84.4286);
   --chart-2: oklch(0.6658 0.1574 58.3183);
@@ -196,6 +196,8 @@
   }
   body {
     @apply bg-background text-foreground;
+    background-image: radial-gradient(circle at 75% 0%, color-mix(in oklch, var(--primary) 9%, transparent), transparent 32rem), radial-gradient(circle at 15% 100%, color-mix(in oklch, var(--accent) 10%, transparent), transparent 28rem);
+    background-attachment: fixed;
   }
 }
 

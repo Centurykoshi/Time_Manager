@@ -6,7 +6,8 @@
     "dev": "prisma generate && next dev",
     "build": "prisma generate && next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "electron:dev": "set ELECTRON_RUN_AS_NODE=&& electron --no-sandbox electron/main.cjs"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^6.19.3",
@@ -33,6 +34,7 @@
     "@types/node": "^20.19.39",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "electron": "^45.5.0",
     "eslint": "^9",
     "eslint-config-next": "16.2.4",
     "prisma": "^6.19.3",

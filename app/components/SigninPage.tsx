@@ -9,7 +9,7 @@ import { Mail, Lock, Eye, EyeOff, Loader2, LayoutDashboard, GitMergeConflict } f
 import { useState } from "react";
 import { toast } from "sonner";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
 import { Input } from "./ui/input";
@@ -23,6 +23,8 @@ const SignInPage = () => {
     const [isLoading, setIsLoading] = useState(false);
     const [loadingType, setLoadingType] = useState<'google' | 'email' | null>(null);
     const router = useRouter();
+    const searchParams = useSearchParams();
+    const redirectTarget = searchParams.get("redirect")?.startsWith("/") ? searchParams.get("redirect")! : "/";
 
     const handleGoogleSignin = async () => {
         setIsLoading(true);
@@ -31,7 +33,7 @@ const SignInPage = () => {
         try {
             await authClient.signIn.social({
                 provider: "google",
-                callbackURL: "/",
+                callbackURL: redirectTarget,
             });
 
             toast.success("Redirecting...", {
@@ -64,9 +66,7 @@ const SignInPage = () => {
                 toast.success("Welcome back! Redirecting...", {
                     className: "bg-primary text-primary-foreground",
                 });
-                setTimeout(() => {
-                    router.push("/");
-                }, 1500);
+                router.replace(redirectTarget);
             }
         } catch (error) {
             toast.error("Failed to sign in. Please try again.");

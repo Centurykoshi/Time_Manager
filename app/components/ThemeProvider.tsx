@@ -27,6 +27,14 @@ export function ThemeProvider({ children }: React.PropsWithChildren) {
     const nextTheme: Theme = storedTheme === "light" ? "light" : "dark";
     setThemeState(nextTheme);
     applyTheme(nextTheme);
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== storageKey || (event.newValue !== "light" && event.newValue !== "dark")) return;
+      setThemeState(event.newValue);
+      applyTheme(event.newValue);
+    };
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
   }, []);
 
   React.useEffect(() => {

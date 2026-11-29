@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { CheckCircle2, Clock, CircleDot, Flame } from "lucide-react";
+import { CheckCircle2, Clock, CircleDot, Flame, Bell } from "lucide-react";
 import Link from "next/link";
 import { TimerPanel } from "./components/TimerPanel";
 import { TodoPanel } from "./components/TodoPanel";
@@ -24,6 +24,7 @@ import { loadRemoteXp } from "@/lib/xp-cache";
 import { loadRemoteGoals } from "@/lib/goal-cache";
 import { loadRemoteTodos } from "@/lib/todo-cache";
 import type { DashboardSnapshot } from "@/lib/dashboard-types";
+import { AlarmWindow } from "./components/AlarmWindow";
 
 type SidebarPage = "main" | "todos" | "goals" | "xp";
 
@@ -78,6 +79,11 @@ export default function Home() {
 }
 
 function HomeContent() {
+  const [isAlarmWindow] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("alarm") === "1");
+  return isAlarmWindow ? <AlarmWindow /> : <DashboardContent />;
+}
+
+function DashboardContent() {
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
   const [currentPage, setCurrentPage] = useState<SidebarPage>("main");
   const [session, setSession] = useState<any>(null);
@@ -92,9 +98,13 @@ function HomeContent() {
         // (not the demo user)
         if (sessionData?.data?.user?.id && !sessionData.data.user.email?.includes("focus.local")) {
           setSession(sessionData.data);
+        } else if (new URLSearchParams(window.location.search).get("mini") === "1") {
+          window.location.replace("/login?redirect=%2F%3Fmini%3D1");
         }
       } catch (error) {
-        // No session, that's fine
+        if (new URLSearchParams(window.location.search).get("mini") === "1") {
+          window.location.replace("/login?redirect=%2F%3Fmini%3D1");
+        }
       }
     };
     fetchSession();
@@ -178,9 +188,9 @@ function HomeContent() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.4 }}
-          className="min-h-screen flex flex-col bg-background text-foreground"
+          className="min-h-screen flex flex-col bg-transparent text-foreground"
         >
-        <header className="sticky top-0 z-40 border-b border-border/40 bg-background/95 backdrop-blur-sm px-6 py-4">
+        <header className="sticky top-0 z-40 border-b border-border/30 bg-background/65 px-6 py-4 backdrop-blur-xl">
           <motion.div
             initial={{ y: -10 }}
             animate={{ y: 0 }}
@@ -191,6 +201,12 @@ function HomeContent() {
             <div className="flex items-center gap-3 opacity-80 transition-opacity hover:opacity-100">
             <SfxToggleButton />
             <CommandSearch onNavigate={setCurrentPage} />
+            <Button variant="ghost" size="icon" aria-label="Open timer controls" title="Timer" onClick={() => {
+              if (window.aurelionDesktop?.openAlarm) window.aurelionDesktop.openAlarm();
+              else window.dispatchEvent(new Event("alarm:open-controls"));
+            }}>
+              <Bell className="h-4 w-4" />
+            </Button>
             <ThemeToggle />
             {!session?.user && (
               <div className="flex gap-2">
@@ -207,7 +223,7 @@ function HomeContent() {
         </header>
 
         <main className="flex-1 overflow-auto px-6 py-8">
-          <div className="mx-auto max-w-4xl">
+          <div className="mx-auto max-w-5xl">
             {currentPage === "main" && (
               <motion.div
                 key="main"
@@ -220,10 +236,11 @@ function HomeContent() {
                   initial={{ y: 10, opacity: 0 }}
                   animate={{ y: 0, opacity: 1 }}
                   transition={{ duration: 0.3, delay: 0.1 }}
-                  className="space-y-2 mb-8"
+                  className="mb-8 space-y-3"
                 >
-                  <h1 className="text-3xl font-semibold">Focus session</h1>
-                  <p className="text-sm text-muted-foreground">Stay focused and finish what matters</p>
+                  <div className="inline-flex items-center gap-2 text-xs font-medium uppercase tracking-[0.18em] text-primary/80"><span className="h-1.5 w-1.5 rounded-full bg-primary shadow-[0_0_12px_var(--primary)]" /> A softer way to focus</div>
+                  <h1 className="text-4xl font-semibold tracking-tight md:text-5xl">Make room for one thing.</h1>
+                  <p className="max-w-md text-sm leading-6 text-muted-foreground">A quiet place to work, reset, and make steady progress — at your own pace.</p>
                 </motion.div>
 
                 <motion.div
@@ -238,7 +255,7 @@ function HomeContent() {
                   initial={{ y: 20, opacity: 0 }}
                   animate={{ y: 0, opacity: 1 }}
                   transition={{ duration: 0.3, delay: 0.2 }}
-                  className="grid gap-6 lg:grid-cols-[1.2fr_1fr] lg:auto-rows-[34rem] lg:items-stretch"
+                  className="grid gap-5 lg:grid-cols-[1.15fr_1fr] lg:auto-rows-[34rem] lg:items-stretch"
                 >
                   <TimerPanel />
                   <TodoPanel />
@@ -271,7 +288,7 @@ function HomeContent() {
           transition={{ duration: 0.3, delay: 0.3 }}
           className="px-6 py-4 mt-auto bg-transparent"
         >
-          <div className="mx-auto max-w-4xl">
+          <div className="mx-auto max-w-5xl">
             <div className="grid gap-3 md:grid-cols-4">
             {[
               { label: "Tasks done today", value: todaysDoneCount, sub: `of ${snapshot?.todaySummary.todosPlanned ?? 0}`, Icon: CheckCircle2, color: "text-emerald-500" },
@@ -297,7 +314,7 @@ function HomeContent() {
                 <motion.div
                   key={item.label}
                   whileHover={{ scale: 1.02, y: -2 }}
-                    className={`rounded-lg bg-secondary/20 backdrop-blur-sm transition ${item.compact ? "p-2" : "p-3"}`}
+                    className={`rounded-2xl border border-border/30 bg-card/35 shadow-[0_12px_35px_-28px_rgba(0,0,0,0.8)] backdrop-blur-sm transition ${item.compact ? "p-3" : "p-4"}`}
                 >
                   <div className={`flex items-start gap-2 ${item.compact ? "gap-1.5" : "gap-2"}`}>
                     <Icon className={`${item.compact ? "h-3.5 w-3.5" : "h-4 w-4"} mt-0.5 opacity-70 ${item.color}`} />

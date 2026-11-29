@@ -8,6 +8,7 @@ import { TimerCustomizer } from "./TimerCustomizer";
 import { useSfx } from "./SfxProvider";
 import { notifyTimerComplete } from "@/lib/notifications";
 import { getTimeZoneHeaders } from "@/lib/timezone";
+import { AlarmDock } from "./AlarmDock";
 
 type TimerStatus = "idle" | "running" | "paused" | "ended";
 
@@ -54,6 +55,7 @@ export function TimerPanel() {
   const [remainingSec, setRemainingSec] = useState<number>(25 * 60);
   const [activeDurationSec, setActiveDurationSec] = useState<number>(25 * 60);
   const [status, setStatus] = useState<TimerStatus>("idle");
+  const [repeatTimer, setRepeatTimer] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [animationIcon, setAnimationIcon] = useState("Zap");
   const [soundType, setSoundType] = useState("water");
@@ -126,6 +128,43 @@ export function TimerPanel() {
     void fetchSettings();
   }, []);
 
+  const applyExternalTimerState = (next: TimerSettingsResponse) => {
+    const previousStatus = status;
+    const duration = clamp(Math.round(next.timerDurationSec ?? activeDurationSec), 60, 60 * 180);
+    const nextStatus = (next.timerStatus?.toLowerCase() as TimerStatus) || "idle";
+
+    setActiveDurationSec(duration);
+    setDurationMin(Math.max(1, Math.round(duration / 60)));
+    setRemainingSec(clamp(Math.round(next.timerRemainingSec ?? duration), 0, duration));
+    setStatus(nextStatus);
+    timerEndAtRef.current = nextStatus === "running" && next.timerEndsAt ? new Date(next.timerEndsAt).getTime() : null;
+
+    if (nextStatus === "running") {
+      if (previousStatus === "paused") resumeAudio();
+      else if (previousStatus !== "running") playTimerAnimation();
+      startTicking(duration);
+      return;
+    }
+
+    stopTick();
+    if (nextStatus === "paused") pauseAudio();
+    else stopAudio();
+  };
+
+  useEffect(() => {
+    const onTimerChanged = (event: Event) => {
+      const next = (event as CustomEvent<TimerSettingsResponse>).detail;
+      if (next) applyExternalTimerState(next);
+    };
+    const channel = new BroadcastChannel("aurelion-timer");
+    channel.onmessage = (event) => applyExternalTimerState(event.data as TimerSettingsResponse);
+    window.addEventListener("timer:changed", onTimerChanged);
+    return () => {
+      window.removeEventListener("timer:changed", onTimerChanged);
+      channel.close();
+    };
+  }, [activeDurationSec, status]);
+
   // Handle tab visibility: resume audio when returning to tab
   useEffect(() => {
     const handleVisibilityChange = () => {
@@ -148,6 +187,17 @@ export function TimerPanel() {
   const durationSec = clamp(Math.round(durationMin * 60), 60, 60 * 180);
   const progress = clamp(remainingSec / Math.max(activeDurationSec, 1), 0, 1);
 
+  const broadcastTimerState = (next: {
+    timerStatus: TimerStatus;
+    timerDurationSec: number;
+    timerRemainingSec: number;
+    timerEndsAt: string | null;
+  }) => {
+    const channel = new BroadcastChannel("aurelion-timer");
+    channel.postMessage(next);
+    channel.close();
+  };
+
   const persistTimerState = async (patch: {
     timerStatus?: TimerStatus;
     timerDurationSec?: number;
@@ -155,11 +205,16 @@ export function TimerPanel() {
     timerEndsAt?: string | null;
   }) => {
     try {
-      await fetch("/api/timer-settings", {
+      const response = await fetch("/api/timer-settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
       });
+      if (response.ok) {
+        const channel = new BroadcastChannel("aurelion-timer");
+        channel.postMessage(await response.json());
+        channel.close();
+      }
     } catch (error) {
       console.error("Failed to persist timer state:", error);
     }
@@ -209,6 +264,22 @@ export function TimerPanel() {
     timerEndAtRef.current = null;
     setActiveDurationSec(resolvedDuration);
     setDurationMin(Math.max(1, Math.round(resolvedDuration / 60)));
+
+    if (showEnded && repeatTimer) {
+      const nextEndAt = Date.now() + resolvedDuration * 1000;
+      timerEndAtRef.current = nextEndAt;
+      setStatus("running");
+      setRemainingSec(resolvedDuration);
+      startTicking(resolvedDuration);
+      void persistTimerState({
+        timerStatus: "running",
+        timerDurationSec: resolvedDuration,
+        timerRemainingSec: resolvedDuration,
+        timerEndsAt: new Date(nextEndAt).toISOString(),
+      });
+      savedRunRef.current = false;
+      return;
+    }
 
     if (showEnded) {
       setStatus("ended");
@@ -274,6 +345,7 @@ export function TimerPanel() {
     setRemainingSec(nextSeconds);
     setActiveDurationSec(nextSeconds);
     timerEndAtRef.current = null;
+    broadcastTimerState({ timerStatus: "idle", timerDurationSec: nextSeconds, timerRemainingSec: nextSeconds, timerEndsAt: null });
     void persistTimerState({
       timerStatus: "idle",
       timerDurationSec: nextSeconds,
@@ -319,6 +391,7 @@ export function TimerPanel() {
       savedRunRef.current = false;
       void updateLatestMinutes(durationMin);
       playTimerAnimation();
+      broadcastTimerState({ timerStatus: "running", timerDurationSec: durationSec, timerRemainingSec: durationSec, timerEndsAt: new Date(timerEndAtRef.current).toISOString() });
       void persistTimerState({
         timerStatus: "running",
         timerDurationSec: durationSec,
@@ -329,6 +402,7 @@ export function TimerPanel() {
       // resuming from pause
       timerEndAtRef.current = Date.now() + remainingSec * 1000;
       resumeAudio();
+      broadcastTimerState({ timerStatus: "running", timerDurationSec: activeDurationSec, timerRemainingSec: remainingSec, timerEndsAt: new Date(timerEndAtRef.current).toISOString() });
       void persistTimerState({
         timerStatus: "running",
         timerDurationSec: activeDurationSec,
@@ -349,6 +423,7 @@ export function TimerPanel() {
     setStatus("paused");
     pauseAudio();
     stopTick();
+    broadcastTimerState({ timerStatus: "paused", timerDurationSec: activeDurationSec, timerRemainingSec: pausedRemaining, timerEndsAt: null });
     void persistTimerState({
       timerStatus: "paused",
       timerDurationSec: activeDurationSec,
@@ -368,6 +443,7 @@ export function TimerPanel() {
     setActiveDurationSec(durationSec);
     setRemainingSec(durationSec);
     setStatus("idle");
+    broadcastTimerState({ timerStatus: "idle", timerDurationSec: durationSec, timerRemainingSec: durationSec, timerEndsAt: null });
     void persistTimerState({
       timerStatus: "idle",
       timerDurationSec: durationSec,
@@ -672,6 +748,7 @@ export function TimerPanel() {
       transition={{ duration: 0.3 }}
       className="relative flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border/40 bg-card/50 p-6"
     >
+      <div className="absolute right-5 top-5 z-10"><AlarmDock remainingSec={remainingSec} durationMin={durationMin} status={status} repeat={repeatTimer} onStart={start} onPause={pause} onReset={restart} onSetDuration={applyDuration} onRepeatChange={setRepeatTimer} /></div>
       <TimerCustomizer onSettingsChange={(newSettings) => {
         setAnimationIcon(newSettings.animationIcon);
         setSoundType(newSettings.soundType);
