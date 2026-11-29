@@ -10,6 +10,16 @@ let pendingAuthUrl;
 const appUrl = (process.env.AURELION_APP_URL || "https://focusflow-blue-nine.vercel.app").replace(/\/$/, "");
 const isRemoteApp = /^https:\/\//i.test(appUrl);
 
+function isAllowedAuthUrl(target) {
+  if (target.protocol === "https:") {
+    return target.hostname === "accounts.google.com" || target.origin === appUrl;
+  }
+  return !app.isPackaged
+    && target.protocol === "http:"
+    && target.origin === appUrl
+    && ["localhost", "127.0.0.1", "[::1]"].includes(target.hostname);
+}
+
 Menu.setApplicationMenu(null);
 const hasInstanceLock = app.requestSingleInstanceLock();
 if (!hasInstanceLock) app.quit();
@@ -92,7 +102,7 @@ function createWindow() {
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     try {
       const target = new URL(url);
-      if (target.protocol === "https:" && (target.hostname === "accounts.google.com" || target.origin === appUrl)) {
+      if (isAllowedAuthUrl(target)) {
         shell.openExternal(url).catch((error) => console.error("Unable to open sign-in in the system browser:", error));
       }
     } catch (error) {
@@ -155,7 +165,7 @@ app.whenReady().then(() => {
   ipcMain.handle("auth:open-external", async (_event, rawUrl) => {
     try {
       const target = new URL(rawUrl);
-      if (target.protocol !== "https:" || (target.hostname !== "accounts.google.com" && target.origin !== appUrl)) return false;
+      if (!isAllowedAuthUrl(target)) return false;
       await shell.openExternal(target.toString());
       return true;
     } catch {

@@ -32,24 +32,20 @@ const SignInPage = () => {
 
         try {
             const desktop = (window as Window & { aurelionDesktop?: { openExternal?: (url: string) => Promise<boolean> } }).aurelionDesktop;
-            const callbackURL = desktop
-                ? new URL(`/desktop-auth?returnTo=${encodeURIComponent(redirectTarget)}`, window.location.origin).toString()
-                : redirectTarget;
-            const result = await authClient.signIn.social({
-                provider: "google",
-                callbackURL,
-                ...(desktop ? { disableRedirect: true } : {}),
-            });
-            if (result.error) throw new Error(result.error.message || "Could not start Google sign-in.");
-
             if (desktop) {
-                const oauthUrl = (result as { data?: { url?: string } }).data?.url;
-                if (!oauthUrl) throw new Error("Google did not return a sign-in link.");
                 if (typeof desktop.openExternal !== "function") {
                     throw new Error("Update the FocusFlow desktop app to open Google sign-in in your default browser.");
                 }
-                const opened = await desktop.openExternal(oauthUrl);
+                const startUrl = new URL("/desktop-auth/start", window.location.origin);
+                startUrl.searchParams.set("returnTo", redirectTarget);
+                const opened = await desktop.openExternal(startUrl.toString());
                 if (!opened) throw new Error("Could not open the system browser.");
+            } else {
+                const result = await authClient.signIn.social({
+                    provider: "google",
+                    callbackURL: redirectTarget,
+                });
+                if (result.error) throw new Error(result.error.message || "Could not start Google sign-in.");
             }
 
             toast.success("Redirecting...", {
