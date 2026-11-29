@@ -31,7 +31,7 @@ const SignInPage = () => {
         setLoadingType('google');
 
         try {
-            const desktop = (window as Window & { aurelionDesktop?: { openExternal: (url: string) => Promise<boolean> } }).aurelionDesktop;
+            const desktop = (window as Window & { aurelionDesktop?: { openExternal?: (url: string) => Promise<boolean> } }).aurelionDesktop;
             const callbackURL = desktop
                 ? new URL(`/desktop-auth?returnTo=${encodeURIComponent(redirectTarget)}`, window.location.origin).toString()
                 : redirectTarget;
@@ -44,8 +44,12 @@ const SignInPage = () => {
 
             if (desktop) {
                 const oauthUrl = (result as { data?: { url?: string } }).data?.url;
-                if (!oauthUrl || !(await desktop.openExternal(oauthUrl))) {
-                    throw new Error("Could not open the system browser. Please try again.");
+                if (!oauthUrl) throw new Error("Google did not return a sign-in link.");
+                if (typeof desktop.openExternal === "function") {
+                    const opened = await desktop.openExternal(oauthUrl);
+                    if (!opened) throw new Error("Could not open the system browser.");
+                } else {
+                    window.open(oauthUrl, "_blank", "noopener,noreferrer");
                 }
             }
 

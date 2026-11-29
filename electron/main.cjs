@@ -60,6 +60,17 @@ function createWindow() {
     x: display.workArea.x + display.workArea.width - 420,
     y: display.workArea.y + 32,
   });
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    try {
+      const target = new URL(url);
+      if (target.protocol === "https:" && (target.hostname === "accounts.google.com" || target.origin === appUrl)) {
+        shell.openExternal(url).catch((error) => console.error("Unable to open sign-in in the system browser:", error));
+      }
+    } catch (error) {
+      console.error("Invalid sign-in URL:", error);
+    }
+    return { action: "deny" };
+  });
   mainWindow.loadURL(pendingAuthUrl || `${appUrl}/?desktop=1`);
   pendingAuthUrl = undefined;
   mainWindow.on("closed", () => { mainWindow = null; });
@@ -110,10 +121,12 @@ app.whenReady().then(() => {
   ipcMain.handle("auth:open-external", async (_event, rawUrl) => {
     try {
       const target = new URL(rawUrl);
-      if (target.protocol !== "https:" || target.origin !== appUrl) return false;
+      if (target.protocol !== "https:" || (target.hostname !== "accounts.google.com" && target.origin !== appUrl)) return false;
       await shell.openExternal(target.toString());
       return true;
-    } catch { return false; }
+    } catch {
+      return false;
+    }
   });
   ipcMain.on("window:minimize", () => mainWindow?.minimize());
   ipcMain.on("window:show-main", () => {
