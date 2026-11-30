@@ -1,52 +1,65 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Pause, Play, RotateCcw, Volume2, VolumeX, X, Minus } from "lucide-react";
+import { Bell, Volume2, VolumeX } from "lucide-react";
 import { motion } from "framer-motion";
+import { TimuControls, type TimuStatus } from "./TimuControls";
 
-declare global { interface Window { aurelionDesktop?: { close: () => void; minimize: () => void; setAlwaysOnTop: (value: boolean) => void; openAlarm: () => void; minimizeAlarm: () => void; closeAlarm: () => void; compactAlarm: () => void; expandAlarm: () => void; openMainForSignIn: () => void; openMain: () => void } } }
-
-type TimerStatus = "idle" | "running" | "paused" | "ended";
 type AlarmDockProps = {
   remainingSec: number;
-  durationMin: number;
-  status: TimerStatus;
+  status: TimuStatus;
   soundMuted: boolean;
   onStart: () => void;
   onPause: () => void;
   onReset: () => void;
-  onSetDuration: (minutes: number) => void;
   onSoundMutedChange: (muted: boolean) => void;
 };
 
-const formatTime = (seconds: number) => `${String(Math.floor(Math.max(0, seconds) / 60)).padStart(2, "0")}:${String(Math.max(0, seconds) % 60).padStart(2, "0")}`;
-
-export function AlarmDock({ remainingSec, durationMin, status, soundMuted, onStart, onPause, onReset, onSetDuration, onSoundMutedChange }: AlarmDockProps) {
+export function AlarmDock({ remainingSec, status, soundMuted, onStart, onPause, onReset, onSoundMutedChange }: AlarmDockProps) {
   const [open, setOpen] = useState(false);
-  const desktop = typeof window !== "undefined" && Boolean(window.aurelionDesktop);
-  const running = status === "running";
+  const [compact, setCompact] = useState(false);
 
   useEffect(() => {
-    const openControls = () => setOpen(true);
+    const openControls = () => {
+      setCompact(false);
+      setOpen(true);
+    };
     window.addEventListener("alarm:open-controls", openControls);
     return () => window.removeEventListener("alarm:open-controls", openControls);
   }, []);
 
+  const close = () => {
+    setOpen(false);
+    setCompact(false);
+  };
+
   return <>
-    {open && <motion.aside drag dragMomentum={false} initial={{ opacity: 0, scale: .96 }} animate={{ opacity: 1, scale: 1 }} className="fixed bottom-5 right-5 z-[70] w-64 cursor-move rounded-2xl border border-primary/20 bg-card/95 p-3 shadow-2xl backdrop-blur-xl">
-      <div className="mb-2 flex items-center justify-between"><span className="text-[10px] font-medium uppercase tracking-[0.18em] text-primary">Aurelion timer</span><div className="flex"><button className="rounded-md p-1 text-muted-foreground hover:bg-secondary/50" onClick={() => setOpen(false)} aria-label="Hide timer"><Minus className="h-3.5 w-3.5" /></button>{desktop && <button className="rounded-md p-1 text-muted-foreground hover:bg-secondary/50" onClick={() => window.aurelionDesktop?.close()} aria-label="Close timer window"><X className="h-3.5 w-3.5" /></button>}</div></div>
-      <div className="py-2 text-center"><div className="font-mono text-4xl tracking-tight">{formatTime(remainingSec)}</div><div className="mt-1 text-[10px] text-muted-foreground">{running ? "Running" : status === "paused" ? "Paused" : status === "ended" ? "Complete" : "Ready"}</div></div>
-      <div className="mb-3 flex gap-1.5">{[5, 15, 25].map((minutes) => <button key={minutes} onClick={() => onSetDuration(minutes)} className={`flex-1 rounded-lg border px-2 py-1 text-[11px] transition ${durationMin === minutes ? "border-primary bg-primary text-primary-foreground" : "border-border/50 text-muted-foreground hover:border-primary/50"}`}>{minutes}m</button>)}</div>
-      <div className="grid grid-cols-3 gap-1.5">
-        <button onClick={running ? onPause : onStart} className="flex items-center justify-center gap-1 rounded-lg bg-primary px-2 py-2 text-xs text-primary-foreground">{running ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}{running ? "Pause" : "Start"}</button>
-        <button onClick={() => onSoundMutedChange(!soundMuted)} aria-label={soundMuted ? "Unmute timer sound" : "Mute timer sound"} aria-pressed={soundMuted} title={soundMuted ? "Unmute timer sound" : "Mute timer sound"} className="flex items-center justify-center gap-1 rounded-lg border border-border/50 px-2 py-2 text-xs">
-          <motion.span key={soundMuted ? "muted" : "unmuted"} initial={{ scale: 0.7, rotate: -20, opacity: 0 }} animate={{ scale: 1, rotate: 0, opacity: 1 }} transition={{ duration: 0.18 }}>
-            {soundMuted ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
-          </motion.span>
-          {soundMuted ? "Muted" : "Sound"}
+    {open && compact && (
+      <motion.aside drag dragMomentum={false} initial={{ opacity: 0, scale: .9 }} animate={{ opacity: 1, scale: 1 }} className="fixed bottom-5 right-5 z-[70] flex h-[66px] w-[66px] cursor-move items-center justify-center rounded-full bg-[#241c15] shadow-xl">
+        <button onClick={() => setCompact(false)} className="flex h-12 w-12 items-center justify-center text-[#e6b84f]" aria-label="Open Timu">
+          <Bell className="h-8 w-8" fill="currentColor" />
         </button>
-        <button onClick={onReset} className="flex items-center justify-center gap-1 rounded-lg border border-border/50 px-2 py-2 text-xs"><RotateCcw className="h-3 w-3" />Reset</button>
-      </div>
-    </motion.aside>}
+        <button onClick={() => onSoundMutedChange(!soundMuted)} className="absolute -right-1 -top-1 flex h-7 w-7 items-center justify-center rounded-full border border-[#e6b84f]/30 bg-[#241c15] text-[#e6b84f]" aria-label={soundMuted ? "Unmute timer sound" : "Mute timer sound"} title={soundMuted ? "Unmute timer sound" : "Mute timer sound"}>
+          {soundMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+        </button>
+      </motion.aside>
+    )}
+    {open && !compact && (
+      <motion.aside drag dragMomentum={false} initial={{ opacity: 0, scale: .96 }} animate={{ opacity: 1, scale: 1 }} className="fixed bottom-5 right-5 z-[70] w-80 cursor-move">
+        <TimuControls
+          remainingSec={remainingSec}
+          status={status}
+          soundMuted={soundMuted}
+          onCompact={() => setCompact(true)}
+          onMinimize={close}
+          onClose={close}
+          onOpenMain={close}
+          onStart={onStart}
+          onPause={onPause}
+          onReset={onReset}
+          onSoundMutedChange={onSoundMutedChange}
+        />
+      </motion.aside>
+    )}
   </>;
 }

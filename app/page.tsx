@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { motion } from "framer-motion";
 import { CheckCircle2, Clock, CircleDot, Flame, Bell } from "lucide-react";
 import Link from "next/link";
@@ -79,8 +79,26 @@ export default function Home() {
 }
 
 function HomeContent() {
-  const [isAlarmWindow] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("alarm") === "1");
+  const isAlarmWindow = useSyncExternalStore(
+    subscribeToSearch,
+    getAlarmWindowMode,
+    getServerAlarmWindowMode,
+  );
+  if (isAlarmWindow === null) return null;
   return isAlarmWindow ? <AlarmWindow /> : <DashboardContent />;
+}
+
+function subscribeToSearch(onChange: () => void) {
+  window.addEventListener("popstate", onChange);
+  return () => window.removeEventListener("popstate", onChange);
+}
+
+function getAlarmWindowMode() {
+  return new URLSearchParams(window.location.search).get("alarm") === "1";
+}
+
+function getServerAlarmWindowMode() {
+  return null;
 }
 
 function DashboardContent() {

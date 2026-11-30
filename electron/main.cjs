@@ -120,8 +120,8 @@ function createWindow() {
 function createAlarmWindow() {
   if (alarmWindow && !alarmWindow.isDestroyed()) { alarmWindow.show(); alarmWindow.focus(); return; }
   alarmWindow = new BrowserWindow({
-    width: 250,
-    height: 140,
+    width: 320,
+    height: 220,
     minWidth: 1,
     minHeight: 1,
     frame: false,
@@ -200,8 +200,8 @@ app.whenReady().then(() => {
   ipcMain.on("alarm:expand", () => {
     if (!alarmWindow || alarmWindow.isDestroyed()) return;
     alarmWindow.setResizable(false);
-    alarmWindow.setMinimumSize(210, 120);
-    alarmWindow.setSize(250, 140);
+    alarmWindow.setMinimumSize(300, 200);
+    alarmWindow.setSize(320, 220);
   });
 });
 

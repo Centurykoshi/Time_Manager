@@ -1,43 +1,30 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bell, Minus, Pause, Play, RotateCcw, Volume2, VolumeX, X, PanelsTopLeft } from "lucide-react";
+import { Bell, Volume2, VolumeX } from "lucide-react";
 import { motion } from "framer-motion";
+import { TimuControls, type TimuStatus } from "./TimuControls";
 
 type TimerStatus = "IDLE" | "RUNNING" | "PAUSED";
 type Settings = { timerDurationSec: number; timerRemainingSec: number; timerStatus: TimerStatus; timerEndsAt: string | null };
 const initial: Settings = { timerDurationSec: 1500, timerRemainingSec: 1500, timerStatus: "IDLE", timerEndsAt: null };
-const fruits = ["Mango", "Peach", "Berry", "Clementine", "Kiwi", "Papaya", "Plum", "Apricot", "Guava", "Cherry"];
 const TIMER_SOUND_MUTED_KEY = "aurelion-timer-sound-muted";
 const TIMER_AUDIO_CHANNEL = "aurelion-timer-audio";
-const format = (seconds: number) => `${String(Math.floor(Math.max(0, seconds) / 60)).padStart(2, "0")}:${String(Math.max(0, seconds) % 60).padStart(2, "0")}`;
 
 export function AlarmWindow() {
   const [settings, setSettings] = useState(initial);
   const [soundMuted, setSoundMuted] = useState(false);
   const [now, setNow] = useState(0);
   const [compact, setCompact] = useState(false);
-  const [authRequired, setAuthRequired] = useState(false);
-  const [greetingName, setGreetingName] = useState("");
-  const [darkTheme, setDarkTheme] = useState(true);
 
   const load = async () => {
     const response = await fetch("/api/timer-settings");
-    if (response.status === 401) {
-      setAuthRequired(true);
-      return;
-    }
     if (response.ok) {
-      setAuthRequired(false);
       setSettings((await response.json()) as Settings);
     }
   };
   const update = async (patch: Partial<Settings>) => {
     const response = await fetch("/api/timer-settings", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
-    if (response.status === 401) {
-      setAuthRequired(true);
-      return;
-    }
     if (response.ok) {
       const next = (await response.json()) as Settings;
       setSettings(next);
@@ -64,35 +51,6 @@ export function AlarmWindow() {
     };
   }, []);
   useEffect(() => {
-    let active = true;
-    const fallbackName = fruits[Math.floor(Math.random() * fruits.length)];
-    const fallbackNameTimer = window.setTimeout(() => setGreetingName(fallbackName), 0);
-    void fetch("/api/auth/get-session")
-      .then((response) => response.ok ? response.json() : null)
-      .then((session) => {
-        if (!active) return;
-        const user = session?.user ?? session?.data?.user;
-        const name = typeof user?.name === "string" && user.name.trim()
-          ? user.name.trim().split(/\s+/)[0]
-          : typeof user?.email === "string" && user.email.includes("@")
-            ? user.email.slice(0, user.email.indexOf("@"))
-            : fallbackName;
-        setGreetingName(name);
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-      window.clearTimeout(fallbackNameTimer);
-    };
-  }, []);
-  useEffect(() => {
-    const updateTheme = () => setDarkTheme(document.documentElement.classList.contains("dark"));
-    updateTheme();
-    const observer = new MutationObserver(updateTheme);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-    return () => observer.disconnect();
-  }, []);
-  useEffect(() => {
     const previousHtml = document.documentElement.style.background;
     const previousBody = document.body.style.background;
     document.documentElement.style.background = "transparent";
@@ -108,6 +66,7 @@ export function AlarmWindow() {
   // received state authoritative so a local click cannot permanently mask updates.
   const activeSettings = settings;
   const remaining = activeSettings.timerStatus === "RUNNING" && activeSettings.timerEndsAt ? Math.max(0, Math.ceil((new Date(activeSettings.timerEndsAt).getTime() - now) / 1000)) : activeSettings.timerRemainingSec;
+  const status: TimuStatus = activeSettings.timerStatus === "RUNNING" ? "running" : activeSettings.timerStatus === "PAUSED" ? "paused" : "idle";
   useEffect(() => {
     if (remaining !== 0 || activeSettings.timerStatus !== "RUNNING") return;
     const next = { timerStatus: "IDLE" as const, timerRemainingSec: activeSettings.timerDurationSec, timerEndsAt: null };
@@ -157,18 +116,22 @@ export function AlarmWindow() {
     </main>
   );
 
-  return <main className={`flex h-screen w-screen select-none flex-col justify-between rounded-md border p-3 [app-region:drag] ${darkTheme ? "border-[#e6b84f]/10 bg-[#241c15] text-[#f7e9c8]" : "border-amber-900/15 bg-[#fffaf0] text-stone-800"}`}>
-    <header className="flex items-center justify-between"><span className={`text-[9px] font-medium uppercase tracking-[0.18em] ${darkTheme ? "text-[#e6b84f]" : "text-amber-700"}`}>Timu</span><div className="flex [app-region:no-drag]"><button onClick={() => { setCompact(true); desktop?.compactAlarm(); }} className={`rounded p-1 hover:bg-black/5 ${darkTheme ? "text-[#bba982] hover:bg-white/10" : "text-stone-500"}`} aria-label="Make Timu compact"><Bell className="h-3.5 w-3.5" /></button><button onClick={() => desktop?.minimizeAlarm()} className={`rounded p-1 hover:bg-black/5 ${darkTheme ? "text-[#bba982] hover:bg-white/10" : "text-stone-500"}`} aria-label="Minimize alarm"><Minus className="h-3.5 w-3.5" /></button><button onClick={() => desktop?.closeAlarm()} className={`rounded p-1 hover:bg-red-400/20 ${darkTheme ? "text-[#bba982] hover:text-red-200" : "text-stone-500 hover:text-red-700"}`} aria-label="Close alarm"><X className="h-3.5 w-3.5" /></button></div></header>
-    <section className="text-center"><div className="font-mono text-[1.5rem] leading-none tracking-tight">{format(remaining)}</div><div className={`mt-1 text-[9px] tracking-[0.08em] ${darkTheme ? "text-[#bba982]" : "text-stone-500"}`}>{activeSettings.timerStatus === "RUNNING" ? "Running" : activeSettings.timerStatus === "PAUSED" ? "Paused" : `All the best, ${greetingName || "friend"}`}</div></section>
-    <footer className="flex items-center justify-center gap-1 [app-region:no-drag]">
-      <button onClick={activeSettings.timerStatus === "RUNNING" ? pause : start} className="flex items-center gap-1 rounded-md bg-[#e6b84f] px-2 py-1.5 text-[10px] font-medium text-[#241c15]">{activeSettings.timerStatus === "RUNNING" ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}{activeSettings.timerStatus === "RUNNING" ? "Pause" : activeSettings.timerStatus === "PAUSED" ? "Resume" : "Start"}</button>
-      <button onClick={toggleSound} className="rounded-md border border-white/10 p-1.5 text-[#bba982] hover:bg-white/10" aria-label={soundMuted ? "Unmute timer sound" : "Mute timer sound"} aria-pressed={soundMuted} title={soundMuted ? "Unmute timer sound" : "Mute timer sound"}>
-        <motion.span key={soundMuted ? "muted" : "unmuted"} initial={{ scale: 0.7, rotate: -20, opacity: 0 }} animate={{ scale: 1, rotate: 0, opacity: 1 }} transition={{ duration: 0.18 }}>
-          {soundMuted ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
-        </motion.span>
-      </button>
-      <button onClick={reset} className="rounded-md border border-white/10 p-1.5 text-[#bba982] hover:bg-white/10" aria-label="Reset" title="Reset"><RotateCcw className="h-3 w-3" /></button>
-      <button onClick={() => desktop?.openMain()} className="rounded-md border border-white/10 p-1.5 text-[#bba982] hover:bg-white/10" aria-label="Open main app" title="Open main app"><PanelsTopLeft className="h-3 w-3" /></button>
-    </footer>
-  </main>;
+  return (
+    <main className="flex h-screen w-screen items-center justify-center [app-region:drag]">
+      <TimuControls
+        remainingSec={remaining}
+        status={status}
+        soundMuted={soundMuted}
+        idleMessage="All the best, friend"
+        onCompact={() => { setCompact(true); desktop?.compactAlarm(); }}
+        onMinimize={() => desktop?.minimizeAlarm()}
+        onClose={() => desktop?.closeAlarm()}
+        onOpenMain={() => desktop?.openMain()}
+        onStart={start}
+        onPause={pause}
+        onReset={reset}
+        onSoundMutedChange={toggleSound}
+      />
+    </main>
+  );
 }
