@@ -7,15 +7,17 @@ import { TimuControls, type TimuStatus } from "./TimuControls";
 
 type AlarmDockProps = {
   remainingSec: number;
+  durationMin: number;
   status: TimuStatus;
   soundMuted: boolean;
   onStart: () => void;
   onPause: () => void;
   onReset: () => void;
+  onDurationChange: (minutes: number) => void;
   onSoundMutedChange: (muted: boolean) => void;
 };
 
-export function AlarmDock({ remainingSec, status, soundMuted, onStart, onPause, onReset, onSoundMutedChange }: AlarmDockProps) {
+export function AlarmDock({ remainingSec, durationMin, status, soundMuted, onStart, onPause, onReset, onDurationChange, onSoundMutedChange }: AlarmDockProps) {
   const [open, setOpen] = useState(false);
   const [compact, setCompact] = useState(false);
 
@@ -48,6 +50,7 @@ export function AlarmDock({ remainingSec, status, soundMuted, onStart, onPause, 
       <motion.aside drag dragMomentum={false} initial={{ opacity: 0, scale: .96 }} animate={{ opacity: 1, scale: 1 }} className="fixed bottom-5 right-5 z-[70] w-80 cursor-move">
         <TimuControls
           remainingSec={remainingSec}
+          durationMin={durationMin}
           status={status}
           soundMuted={soundMuted}
           onCompact={() => setCompact(true)}
@@ -57,6 +60,7 @@ export function AlarmDock({ remainingSec, status, soundMuted, onStart, onPause, 
           onStart={onStart}
           onPause={onPause}
           onReset={onReset}
+          onDurationChange={onDurationChange}
           onSoundMutedChange={onSoundMutedChange}
         />
       </motion.aside>

@@ -67,12 +67,6 @@ export function AlarmWindow() {
   const activeSettings = settings;
   const remaining = activeSettings.timerStatus === "RUNNING" && activeSettings.timerEndsAt ? Math.max(0, Math.ceil((new Date(activeSettings.timerEndsAt).getTime() - now) / 1000)) : activeSettings.timerRemainingSec;
   const status: TimuStatus = activeSettings.timerStatus === "RUNNING" ? "running" : activeSettings.timerStatus === "PAUSED" ? "paused" : "idle";
-  useEffect(() => {
-    if (remaining !== 0 || activeSettings.timerStatus !== "RUNNING") return;
-    const next = { timerStatus: "IDLE" as const, timerRemainingSec: activeSettings.timerDurationSec, timerEndsAt: null };
-    const id = window.setTimeout(() => void update(next), 0);
-    return () => window.clearTimeout(id);
-  }, [remaining, activeSettings.timerStatus, activeSettings.timerDurationSec]);
 
   useEffect(() => {
     const channel = new BroadcastChannel("aurelion-timer");
@@ -92,6 +86,11 @@ export function AlarmWindow() {
   const start = () => commitLocal({ ...activeSettings, timerStatus: "RUNNING", timerRemainingSec: remaining, timerEndsAt: new Date(Date.now() + remaining * 1000).toISOString() });
   const pause = () => commitLocal({ ...activeSettings, timerStatus: "PAUSED", timerRemainingSec: remaining, timerEndsAt: null });
   const reset = () => commitLocal({ ...activeSettings, timerStatus: "IDLE", timerRemainingSec: activeSettings.timerDurationSec, timerEndsAt: null });
+  const setDuration = (minutes: number) => {
+    if (activeSettings.timerStatus !== "IDLE") return;
+    const timerDurationSec = minutes * 60;
+    commitLocal({ ...activeSettings, timerDurationSec, timerRemainingSec: timerDurationSec, timerStatus: "IDLE", timerEndsAt: null });
+  };
   const toggleSound = () => {
     const muted = !soundMuted;
     setSoundMuted(muted);
@@ -120,6 +119,7 @@ export function AlarmWindow() {
     <main className="flex h-screen w-screen items-center justify-center [app-region:drag]">
       <TimuControls
         remainingSec={remaining}
+        durationMin={Math.round(activeSettings.timerDurationSec / 60)}
         status={status}
         soundMuted={soundMuted}
         idleMessage="All the best, friend"
@@ -130,6 +130,7 @@ export function AlarmWindow() {
         onStart={start}
         onPause={pause}
         onReset={reset}
+        onDurationChange={setDuration}
         onSoundMutedChange={toggleSound}
       />
     </main>

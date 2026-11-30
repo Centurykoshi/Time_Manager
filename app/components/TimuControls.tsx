@@ -20,6 +20,7 @@ export type TimuStatus = "idle" | "running" | "paused" | "ended";
 
 type TimuControlsProps = {
   remainingSec: number;
+  durationMin: number;
   status: TimuStatus;
   soundMuted: boolean;
   idleMessage?: string;
@@ -30,6 +31,7 @@ type TimuControlsProps = {
   onStart: () => void;
   onPause: () => void;
   onReset: () => void;
+  onDurationChange: (minutes: number) => void;
   onSoundMutedChange: (muted: boolean) => void;
 };
 
@@ -38,6 +40,7 @@ const formatTime = (seconds: number) =>
 
 export function TimuControls({
   remainingSec,
+  durationMin,
   status,
   soundMuted,
   idleMessage = "All the best, friend",
@@ -48,13 +51,20 @@ export function TimuControls({
   onStart,
   onPause,
   onReset,
+  onDurationChange,
   onSoundMutedChange,
 }: TimuControlsProps) {
   const running = status === "running";
   const statusLabel = running ? "Running" : status === "paused" ? "Paused" : status === "ended" ? "Complete" : idleMessage;
+  const adjustDuration = (event: React.WheelEvent<HTMLElement>) => {
+    if (status !== "idle" || event.deltaY === 0) return;
+    event.preventDefault();
+    const direction = event.deltaY > 0 ? -1 : 1;
+    onDurationChange(Math.max(1, Math.min(180, durationMin + direction)));
+  };
 
   return (
-    <section className="flex h-full min-h-[218px] w-full flex-col justify-between rounded-md border border-[#e6b84f]/10 bg-[#241c15] px-4 py-3 text-[#f7e9c8] shadow-2xl [app-region:drag]">
+    <section onWheel={adjustDuration} title={status === "idle" ? "Scroll up to add a minute, down to remove a minute" : undefined} className="flex h-full min-h-[218px] w-full flex-col justify-between rounded-md border border-[#e6b84f]/10 bg-[#241c15] px-4 py-3 text-[#f7e9c8] shadow-2xl [app-region:drag]">
       <header className="flex items-center justify-between">
         <span className="text-[9px] font-medium uppercase tracking-[0.18em] text-[#e6b84f]">Timu</span>
         <div className="flex items-center gap-1 [app-region:no-drag]">
