@@ -54,7 +54,7 @@ export function TimuControls({
   const statusLabel = running ? "Running" : status === "paused" ? "Paused" : status === "ended" ? "Complete" : idleMessage;
 
   return (
-    <section className="flex  h-[145px] w-full flex-col justify-between rounded-md border border-border/60 bg-card px-4 py-3 text-foreground shadow-2xl [app-region:drag]">
+    <section className="flex  min-h-[195px] w-full flex-col justify-between rounded-md border border-border/60 bg-card px-4 py-3 text-foreground shadow-2xl [app-region:drag]">
       <header className="flex items-center justify-between">
         <span className="text-[9px] font-medium uppercase tracking-[0.18em]">Timu</span>
         <div className="flex items-center gap-1 [app-region:no-drag]">

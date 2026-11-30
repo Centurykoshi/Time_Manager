@@ -69,6 +69,8 @@ export function TimerPanel() {
   const [favoriteInputValue, setFavoriteInputValue] = useState<string>(String(favoriteMinutes));
   const particleCountRef = useRef(0);
   const timerEndAtRef = useRef<number | null>(null);
+  const remainingSecRef = useRef(remainingSec);
+  remainingSecRef.current = remainingSec;
 
   const tickRef = useRef<number | null>(null);
   const savedRunRef = useRef(false);
@@ -156,6 +158,13 @@ export function TimerPanel() {
     const previousStatus = status;
     const duration = clamp(Math.round(next.timerDurationSec ?? activeDurationSec), 60, 60 * 180);
     const nextStatus = (next.timerStatus?.toLowerCase() as TimerStatus) || "idle";
+
+    if (nextStatus === "idle" && (previousStatus === "running" || previousStatus === "paused")) {
+      const previousRemaining = previousStatus === "running" && timerEndAtRef.current
+        ? Math.max(0, Math.ceil((timerEndAtRef.current - Date.now()) / 1000))
+        : remainingSecRef.current;
+      recordExternalSession(activeDurationSec - previousRemaining);
+    }
 
     setActiveDurationSec(duration);
     setDurationMin(Math.max(1, Math.round(duration / 60)));
@@ -338,6 +347,17 @@ export function TimerPanel() {
     }
 
     dispatchDashboardRefresh();
+  };
+
+  const recordExternalSession = (elapsedSeconds: number) => {
+    if (savedRunRef.current || elapsedSeconds <= 0) return;
+
+    savedRunRef.current = true;
+    void saveSession(elapsedSeconds)
+      .catch((error) => console.error("Failed to save externally stopped timer session:", error))
+      .finally(() => {
+        savedRunRef.current = false;
+      });
   };
 
   const applyDuration = (minutes: number) => {
