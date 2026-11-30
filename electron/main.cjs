@@ -96,7 +96,7 @@ function createWindow() {
     show: false,
     frame: true,
     resizable: true,
-    backgroundColor: "#2d241b",
+    backgroundColor: "#202020",
     webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true },
   });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -200,8 +200,8 @@ app.whenReady().then(() => {
   ipcMain.on("alarm:expand", () => {
     if (!alarmWindow || alarmWindow.isDestroyed()) return;
     alarmWindow.setResizable(false);
-    alarmWindow.setMinimumSize(300, 200);
-    alarmWindow.setSize(320, 220);
+    alarmWindow.setMinimumSize(300, 120);
+    alarmWindow.setSize(320, 120);
   });
 });
 

@@ -779,7 +779,7 @@ export function TimerPanel() {
       transition={{ duration: 0.3 }}
       className="relative flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border/40 bg-card/50 p-6"
     >
-      <div className="absolute right-5 top-5 z-10"><AlarmDock remainingSec={remainingSec} durationMin={durationMin} status={status} soundMuted={soundMuted} onStart={start} onPause={pause} onReset={restart} onDurationChange={applyDuration} onSoundMutedChange={updateSoundMuted} /></div>
+      <div className="absolute right-5 top-5 z-10"><AlarmDock remainingSec={remainingSec} status={status} soundMuted={soundMuted} onStart={start} onPause={pause} onReset={restart} onSoundMutedChange={updateSoundMuted} /></div>
       <TimerCustomizer onSettingsChange={(newSettings) => {
         setAnimationIcon(newSettings.animationIcon);
         setSoundType(newSettings.soundType);
@@ -928,7 +928,7 @@ export function TimerPanel() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
+          className="fixed inset-0 bg-background/70 flex items-center justify-center z-50"
           onClick={() => setShowFavoriteModal(false)}
         >
           <motion.div

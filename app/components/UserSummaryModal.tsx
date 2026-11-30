@@ -3,7 +3,6 @@
 import { motion } from "framer-motion";
 import { CheckCircle2, Clock, Flame, LogOut, Trophy } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader } from "@/app/components/ui/sheet";
-import { getGradientColors } from "@/lib/color-utils";
 import type { DashboardSnapshot } from "@/lib/dashboard-types";
 
 interface UserSummaryModalProps {
@@ -25,7 +24,6 @@ function formatStudyTime(minutes: number) {
 
 export function UserSummaryModal({ isOpen, onClose, user, snapshot }: UserSummaryModalProps) {
   const userEmail = user?.email || "user@example.com";
-  const { color1, color2 } = getGradientColors(userEmail);
   const isGoogle = user?.provider === "google";
   const initials = (user?.name || user?.email || "U")
     .split(" ")
@@ -57,14 +55,9 @@ export function UserSummaryModal({ isOpen, onClose, user, snapshot }: UserSummar
         <SheetHeader className="border-b border-border/30 px-6 py-5 flex flex-row items-center justify-between space-y-0">
           <div className="flex items-center gap-3">
             <div
-              className="h-11 w-11 rounded-full border border-border/30 flex items-center justify-center text-sm font-semibold shrink-0 relative overflow-hidden shadow-sm"
-              style={{
-                background: isGoogle
-                  ? "linear-gradient(135deg, rgba(255,255,255,0.96) 0%, rgba(255,255,255,0.88) 100%)"
-                  : `linear-gradient(135deg, ${color1} 0%, ${color2} 100%)`,
-              }}
+              className="h-11 w-11 rounded-full border border-border/30 bg-secondary text-secondary-foreground flex items-center justify-center text-sm font-semibold shrink-0 relative overflow-hidden shadow-sm"
             >
-              {!isGoogle && <span className="relative z-10 text-white/90 drop-shadow-sm">{initials}</span>}
+              {!isGoogle && <span className="relative z-10">{initials}</span>}
             </div>
             <div>
               <p className="text-sm font-semibold">{user?.name || "User"}</p>
@@ -109,7 +102,7 @@ export function UserSummaryModal({ isOpen, onClose, user, snapshot }: UserSummar
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.05 + index * 0.05 }}
-                className="rounded-xl bg-gradient-to-br from-yellow-400/10 via-amber-500/5 to-transparent p-3"
+                className="rounded-xl bg-primary/10 p-3"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -117,7 +110,7 @@ export function UserSummaryModal({ isOpen, onClose, user, snapshot }: UserSummar
                     <p className="mt-1 text-lg font-semibold">{item.value}</p>
                     <p className="text-[11px] text-muted-foreground">{item.sub}</p>
                   </div>
-                  <item.Icon className="h-4 w-4 text-yellow-300/80 mt-0.5" />
+                  <item.Icon className="h-4 w-4 text-primary mt-0.5" />
                 </div>
               </motion.div>
             ))}
@@ -145,7 +138,7 @@ export function UserSummaryModal({ isOpen, onClose, user, snapshot }: UserSummar
 
           <button
             onClick={handleLogout}
-            className="w-full mt-2 px-4 py-2 rounded-lg text-sm font-semibold text-red-400 bg-red-500/10 border border-red-500/30 hover:bg-red-500/20 transition-all flex items-center justify-center gap-2"
+            className="w-full mt-2 px-4 py-2 rounded-lg text-sm font-semibold text-destructive bg-destructive/10 border border-destructive/30 hover:bg-destructive/20 transition-all flex items-center justify-center gap-2"
           >
             <LogOut className="h-4 w-4" />
             Logout

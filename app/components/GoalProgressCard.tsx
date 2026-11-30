@@ -26,9 +26,9 @@ export function GoalProgressCard({ goal, onDelete, onUpdateProgress }: GoalProgr
   const statusClassName = isCompleted
     ? "border-primary/35 bg-primary/10 text-primary"
     : behindPace
-      ? "border-amber-400/35 bg-amber-500/10 text-amber-200"
+      ? "border-destructive/35 bg-destructive/10 text-destructive"
       : pace?.status === "ahead"
-        ? "border-sky-400/35 bg-sky-500/10 text-sky-200"
+        ? "border-secondary bg-secondary text-secondary-foreground"
         : "border-border/60 bg-muted/40 text-muted-foreground";
 
   return (
@@ -41,7 +41,7 @@ export function GoalProgressCard({ goal, onDelete, onUpdateProgress }: GoalProgr
         isCompleted
           ? "border-primary/35 bg-primary/8"
           : behindPace
-            ? "border-amber-500/35 bg-amber-500/8"
+            ? "border-destructive/35 bg-destructive/5"
             : "border-border/60 bg-card/85",
       )}
     >
@@ -76,7 +76,7 @@ export function GoalProgressCard({ goal, onDelete, onUpdateProgress }: GoalProgr
         </div>
         <div className="relative h-2 overflow-hidden rounded-full bg-muted">
           <div className="h-full rounded-full bg-primary" style={{ width: `${progress}%` }} />
-          {pace ? <div className="absolute top-0 h-full w-px bg-amber-500/90" style={{ left: expectedWidth }} /> : null}
+          {pace ? <div className="absolute top-0 h-full w-px bg-primary/90" style={{ left: expectedWidth }} /> : null}
         </div>
         {pace ? <p className="text-xs text-muted-foreground">Expected pace: {Math.round(pace.expectedProgress)}% by now</p> : null}
       </div>

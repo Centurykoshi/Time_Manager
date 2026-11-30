@@ -4,7 +4,6 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Home, ListTodo, Target, Trophy } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
-import { getGradientColors } from "@/lib/color-utils";
 import type { DashboardSnapshot } from "@/lib/dashboard-types";
 import {
   Sidebar as SidebarShell,
@@ -72,7 +71,6 @@ export function Sidebar({
 
   const user = session?.user;
   const userEmail = user?.email || "user@example.com";
-  const { color1, color2 } = getGradientColors(userEmail);
   const isGoogle = user?.provider === "google";
   const initials = (user?.name || user?.email || "U")
     .split(" ")
@@ -86,7 +84,7 @@ export function Sidebar({
         <SidebarHeader className="border-b border-sidebar-border/60 px-2 py-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3 group-data-[collapsible=icon]:hidden">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-[0_0_24px_rgba(234,179,8,0.28)] mt-0.5">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm mt-0.5">
                 <svg className="h-4.5 w-4.5" viewBox="0 0 14 14" fill="none" aria-hidden="true">
                   <circle cx="7" cy="7" r="5" stroke="currentColor" strokeWidth="1.5" />
                   <circle cx="7" cy="7" r="2" fill="currentColor" />
@@ -94,7 +92,7 @@ export function Sidebar({
               </div>
               <div className="text-sm font-semibold tracking-wide text-sidebar-foreground">FocusFlow</div>
             </div>
-            <SidebarTrigger className="border-0 bg-transparent text-sidebar-foreground hover:bg-sidebar-accent group-data-[collapsible=icon]:h-10 group-data-[collapsible=icon]:w-10 group-data-[collapsible=icon]:rounded-xl group-data-[collapsible=icon]:bg-sidebar-accent/80 group-data-[collapsible=icon]:shadow-[0_0_20px_rgba(234,179,8,0.14)]" />
+            <SidebarTrigger className="border-0 bg-transparent text-sidebar-foreground hover:bg-sidebar-accent group-data-[collapsible=icon]:h-10 group-data-[collapsible=icon]:w-10 group-data-[collapsible=icon]:rounded-xl group-data-[collapsible=icon]:bg-sidebar-accent/80 group-data-[collapsible=icon]:shadow-sm" />
           </div>
         </SidebarHeader>
 
@@ -116,7 +114,7 @@ export function Sidebar({
                             className={cn(
                               "relative h-11 justify-start gap-3 overflow-hidden px-3 transition-all duration-200 group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:h-11 group-data-[collapsible=icon]:w-11 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:px-0",
                               active
-                                ? "bg-primary text-primary-foreground shadow-[0_12px_24px_-16px_rgba(234,179,8,0.65)] hover:bg-primary/95"
+                                ? "bg-primary text-primary-foreground shadow-sm hover:bg-primary/95"
                                 : "hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
                             )}
                           >
@@ -169,14 +167,9 @@ export function Sidebar({
                   className="flex items-center gap-3 w-full rounded-lg p-2 hover:bg-sidebar-accent/50 transition-colors group-data-[collapsible=icon]:justify-center"
                 >
                   <div
-                    className="h-9 w-9 rounded-full border border-border/30 flex items-center justify-center text-xs font-semibold shrink-0"
-                    style={{
-                      background: isGoogle
-                        ? "white"
-                        : `linear-gradient(135deg, ${color1} 0%, ${color2} 100%)`,
-                    }}
+                    className="h-9 w-9 rounded-full border border-border/30 bg-secondary text-secondary-foreground flex items-center justify-center text-xs font-semibold shrink-0"
                   >
-                    {!isGoogle && <span className="text-white">{initials}</span>}
+                    {!isGoogle && <span>{initials}</span>}
                   </div>
                   <div className="flex-1 min-w-0 text-left group-data-[collapsible=icon]:hidden">
                     <p className="text-xs font-semibold truncate">{user.name || "User"}</p>

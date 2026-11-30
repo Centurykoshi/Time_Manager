@@ -35,7 +35,7 @@ export function XpAllTimeModal({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+            className="absolute inset-0 bg-background/70 backdrop-blur-sm"
           />
 
           <motion.div
@@ -85,7 +85,7 @@ export function XpAllTimeModal({
                           {formatFullDateWithDay(day.day)} • {day.tasksCompleted} tasks
                         </p>
                       </div>
-                      <p className="text-lg font-semibold text-amber-500">{day.xp} XP</p>
+                      <p className="text-lg font-semibold text-primary">{day.xp} XP</p>
                     </div>
                   </motion.div>
                 ))

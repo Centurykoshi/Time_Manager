@@ -211,7 +211,7 @@ export function XpPage() {
           <div className="flex items-start justify-between gap-4">
             <div>
               <div className="flex items-center gap-2 text-xs uppercase tracking-[0.16em] text-muted-foreground">
-                <Trophy className="h-3.5 w-3.5 text-amber-500" />
+                <Trophy className="h-3.5 w-3.5 text-primary" />
                 Lifetime XP
               </div>
               <div className="mt-2 text-4xl font-semibold">{summary?.totalXp ?? 0}</div>
@@ -222,7 +222,7 @@ export function XpPage() {
 
             <div className="rounded-2xl border border-border/60 bg-background/70 px-4 py-3 text-right">
               <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">Current level</p>
-              <p className="mt-1 text-3xl font-semibold text-amber-500">Lv {summary?.level ?? 1}</p>
+              <p className="mt-1 text-3xl font-semibold text-primary">Lv {summary?.level ?? 1}</p>
               <p className="text-xs text-muted-foreground">{summary?.xpToNextLevel ?? 500} XP to next level</p>
             </div>
           </div>
@@ -234,7 +234,7 @@ export function XpPage() {
                 <span>{todayXp} / {DAILY_XP_CAP}</span>
               </div>
               <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-secondary/60">
-                <div className="h-full rounded-full bg-amber-500 transition-all" style={{ width: `${Math.min(100, (todayXp / DAILY_XP_CAP) * 100)}%` }} />
+                <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${Math.min(100, (todayXp / DAILY_XP_CAP) * 100)}%` }} />
               </div>
             </div>
 
@@ -261,7 +261,7 @@ export function XpPage() {
             return (
               <div key={item.label} className="rounded-2xl border border-border/60 bg-background/70 p-4">
                 <div className="flex items-center gap-2 text-xs uppercase tracking-[0.16em] text-muted-foreground">
-                  <Icon className="h-3.5 w-3.5 text-amber-500" />
+                  <Icon className="h-3.5 w-3.5 text-primary" />
                   {item.label}
                 </div>
                 <div className="mt-2 text-2xl font-semibold">{item.value}</div>
@@ -288,7 +288,7 @@ export function XpPage() {
                   key={day.day}
                   className={cn(
                     "rounded-xl bg-background/70 p-3",
-                    isToday && "bg-linear-to-r from-amber-500/15 via-amber-400/8 to-transparent",
+                    isToday && "bg-linear-to-r from-primary/15 via-primary/8 to-transparent",
                   )}
                 >
                   <div className="flex items-center justify-between text-sm">
@@ -297,7 +297,7 @@ export function XpPage() {
                       <p className="text-xs text-muted-foreground">{formatDateLabel(day.day)} • {day.tasksCompleted} tasks</p>
                     </div>
                     <div className="text-right">
-                      <p className="text-lg font-semibold text-amber-500">{day.xp} XP</p>
+                      <p className="text-lg font-semibold text-primary">{day.xp} XP</p>
                     </div>
                   </div>
                   <div className="mt-3 h-2 overflow-hidden rounded-full bg-secondary/60">
@@ -334,7 +334,7 @@ export function XpPage() {
                     <p className="text-xs text-muted-foreground">{task.difficulty} • {formatFullDateWithDay(task.completedAt ?? new Date().toISOString())}</p>
                   </div>
                   <div className="shrink-0 text-right">
-                    <p className="text-lg font-semibold text-amber-500">+{task.xpEarned}</p>
+                    <p className="text-lg font-semibold text-primary">+{task.xpEarned}</p>
                     <p className="text-xs text-muted-foreground">XP</p>
                   </div>
                 </div>
@@ -376,7 +376,7 @@ export function XpPage() {
                       <p className="font-medium">{day.label}</p>
                       <p className="text-xs text-muted-foreground">{formatFullDateWithDay(day.day)} • {day.tasksCompleted} tasks</p>
                     </div>
-                    <p className="text-lg font-semibold text-amber-500">{day.xp} XP</p>
+                    <p className="text-lg font-semibold text-primary">{day.xp} XP</p>
                   </div>
                 </div>
               ))}

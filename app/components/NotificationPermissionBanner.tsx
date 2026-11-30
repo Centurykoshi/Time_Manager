@@ -21,7 +21,7 @@ export function NotificationPermissionBanner() {
         transition={{ duration: 0.3 }}
         className="flex items-center gap-3 rounded-lg border border-border/50 bg-card/60 px-4 py-3 backdrop-blur-sm"
       >
-        <Bell className="h-4 w-4 text-amber-500" />
+        <Bell className="h-4 w-4 text-primary" />
         <div className="flex-1 text-sm">
           <p className="font-medium">Enable notifications?</p>
           <p className="text-xs text-muted-foreground">Get alerts when you complete tasks and focus sessions</p>

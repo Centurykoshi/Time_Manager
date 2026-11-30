@@ -309,21 +309,19 @@ function DashboardContent() {
           <div className="mx-auto max-w-5xl">
             <div className="grid gap-3 md:grid-cols-4">
             {[
-              { label: "Tasks done today", value: todaysDoneCount, sub: `of ${snapshot?.todaySummary.todosPlanned ?? 0}`, Icon: CheckCircle2, color: "text-emerald-500" },
-              { label: "Study time today", value: formatStudyTime(todaysStudyMinutes), sub: `${todaysFocusSessions} sessions`, Icon: Clock, color: "text-blue-500" },
+              { label: "Tasks done today", value: todaysDoneCount, sub: `of ${snapshot?.todaySummary.todosPlanned ?? 0}`, Icon: CheckCircle2 },
+              { label: "Study time today", value: formatStudyTime(todaysStudyMinutes), sub: `${todaysFocusSessions} sessions`, Icon: Clock },
               {
                 label: "Active goals",
                 value: goalCount,
                 sub: "Across all cadences",
                 Icon: CircleDot,
-                color: "text-amber-500",
               },
               {
                 label: "Streak",
                 value: `${snapshot?.streakDays ?? 0}d`,
                 sub: <StreakCountdown snapshot={snapshot} />,
                 Icon: Flame,
-                color: "text-orange-500",
                 compact: true,
               },
             ].map((item) => {
@@ -332,10 +330,10 @@ function DashboardContent() {
                 <motion.div
                   key={item.label}
                   whileHover={{ scale: 1.02, y: -2 }}
-                    className={`rounded-2xl border border-border/30 bg-card/35 shadow-[0_12px_35px_-28px_rgba(0,0,0,0.8)] backdrop-blur-sm transition ${item.compact ? "p-3" : "p-4"}`}
+                    className={`rounded-2xl border border-border/30 bg-card/35 shadow-sm backdrop-blur-sm transition ${item.compact ? "p-3" : "p-4"}`}
                 >
                   <div className={`flex items-start gap-2 ${item.compact ? "gap-1.5" : "gap-2"}`}>
-                    <Icon className={`${item.compact ? "h-3.5 w-3.5" : "h-4 w-4"} mt-0.5 opacity-70 ${item.color}`} />
+                    <Icon className={`${item.compact ? "h-3.5 w-3.5" : "h-4 w-4"} mt-0.5 text-primary opacity-70`} />
                     <div className="flex-1 min-w-0">
                       <div className={`${item.compact ? "text-[9px]" : "text-xs"} uppercase tracking-wider text-muted-foreground`}>{item.label}</div>
                       <div className={`${item.compact ? "mt-0.5 text-sm" : "mt-1 text-xl"} font-semibold`}>{item.value}</div>

@@ -171,7 +171,7 @@ export function GoalPanel() {
   };
 
   return (
-    <Card className="h-full border-border/70 bg-card/80 shadow-[0_16px_40px_rgba(2,6,23,0.22)] backdrop-blur-sm">
+    <Card className="h-full border-border/70 bg-card/80 shadow-lg backdrop-blur-sm">
       <CardHeader className="flex-row items-start justify-between space-y-0 pb-4">
         <div>
           <CardDescription>Goals</CardDescription>

@@ -38,7 +38,7 @@ export function XpTasksModal({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+            className="absolute inset-0 bg-background/70 backdrop-blur-sm"
           />
 
           {/* Modal */}
@@ -92,7 +92,7 @@ export function XpTasksModal({
                         </p>
                       </div>
                       <div className="shrink-0 text-right">
-                        <p className="text-lg font-semibold text-amber-500">+{task.xpEarned}</p>
+                        <p className="text-lg font-semibold text-primary">+{task.xpEarned}</p>
                         <p className="text-xs text-muted-foreground">XP</p>
                       </div>
                     </div>

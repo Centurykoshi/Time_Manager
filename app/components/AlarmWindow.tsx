@@ -67,6 +67,12 @@ export function AlarmWindow() {
   const activeSettings = settings;
   const remaining = activeSettings.timerStatus === "RUNNING" && activeSettings.timerEndsAt ? Math.max(0, Math.ceil((new Date(activeSettings.timerEndsAt).getTime() - now) / 1000)) : activeSettings.timerRemainingSec;
   const status: TimuStatus = activeSettings.timerStatus === "RUNNING" ? "running" : activeSettings.timerStatus === "PAUSED" ? "paused" : "idle";
+  useEffect(() => {
+    if (remaining !== 0 || activeSettings.timerStatus !== "RUNNING") return;
+    const next = { timerStatus: "IDLE" as const, timerRemainingSec: activeSettings.timerDurationSec, timerEndsAt: null };
+    const id = window.setTimeout(() => void update(next), 0);
+    return () => window.clearTimeout(id);
+  }, [remaining, activeSettings.timerStatus, activeSettings.timerDurationSec]);
 
   useEffect(() => {
     const channel = new BroadcastChannel("aurelion-timer");
@@ -86,11 +92,6 @@ export function AlarmWindow() {
   const start = () => commitLocal({ ...activeSettings, timerStatus: "RUNNING", timerRemainingSec: remaining, timerEndsAt: new Date(Date.now() + remaining * 1000).toISOString() });
   const pause = () => commitLocal({ ...activeSettings, timerStatus: "PAUSED", timerRemainingSec: remaining, timerEndsAt: null });
   const reset = () => commitLocal({ ...activeSettings, timerStatus: "IDLE", timerRemainingSec: activeSettings.timerDurationSec, timerEndsAt: null });
-  const setDuration = (minutes: number) => {
-    if (activeSettings.timerStatus !== "IDLE") return;
-    const timerDurationSec = minutes * 60;
-    commitLocal({ ...activeSettings, timerDurationSec, timerRemainingSec: timerDurationSec, timerStatus: "IDLE", timerEndsAt: null });
-  };
   const toggleSound = () => {
     const muted = !soundMuted;
     setSoundMuted(muted);
@@ -103,15 +104,15 @@ export function AlarmWindow() {
 
   if (compact) return (
     <main className="relative flex h-screen w-screen items-center justify-center bg-transparent [app-region:drag]">
-      <button onClick={() => { setCompact(false); desktop?.expandAlarm(); }} className="flex h-[48px] w-[48px] cursor-pointer items-center justify-center border-0 bg-transparent p-0 text-[#e6b84f] [app-region:no-drag]" aria-label="Open Timu">
-        <Bell className={`h-8 w-8 transition-[filter] duration-300 ${activeSettings.timerStatus === "RUNNING" ? "drop-shadow-[0_0_10px_rgba(230,184,79,1)]" : ""}`} fill="currentColor" />
+      <button onClick={() => { setCompact(false); desktop?.expandAlarm(); }} className="flex h-[48px] w-[48px] cursor-pointer items-center justify-center border-0 bg-transparent p-0 text-primary [app-region:no-drag]" aria-label="Open Timu">
+        <Bell className={`h-8 w-8 transition-[filter] duration-300 ${activeSettings.timerStatus === "RUNNING" ? "drop-shadow-sm" : ""}`} fill="currentColor" />
       </button>
-      <button onClick={toggleSound} className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full border border-[#e6b84f]/30 bg-[#241c15]/90 text-[#e6b84f] shadow-lg [app-region:no-drag]" aria-label={soundMuted ? "Unmute timer sound" : "Mute timer sound"} aria-pressed={soundMuted} title={soundMuted ? "Unmute timer sound" : "Mute timer sound"}>
+      <button onClick={toggleSound} className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full border border-primary/30 bg-background/90 text-primary shadow-lg [app-region:no-drag]" aria-label={soundMuted ? "Unmute timer sound" : "Mute timer sound"} aria-pressed={soundMuted} title={soundMuted ? "Unmute timer sound" : "Mute timer sound"}>
         <motion.span key={soundMuted ? "muted" : "unmuted"} initial={{ scale: 0.7, rotate: -20, opacity: 0 }} animate={{ scale: 1, rotate: 0, opacity: 1 }} transition={{ duration: 0.18 }}>
           {soundMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
         </motion.span>
       </button>
-      <span aria-hidden="true" className="absolute bottom-1 left-1/2 h-1 w-6 -translate-x-1/2 rounded-full bg-[#e6b84f]/35 [app-region:drag]" />
+      <span aria-hidden="true" className="absolute bottom-1 left-1/2 h-1 w-6 -translate-x-1/2 rounded-full bg-primary/35 [app-region:drag]" />
     </main>
   );
 
@@ -119,7 +120,6 @@ export function AlarmWindow() {
     <main className="flex h-screen w-screen items-center justify-center [app-region:drag]">
       <TimuControls
         remainingSec={remaining}
-        durationMin={Math.round(activeSettings.timerDurationSec / 60)}
         status={status}
         soundMuted={soundMuted}
         idleMessage="All the best, friend"
@@ -130,7 +130,6 @@ export function AlarmWindow() {
         onStart={start}
         onPause={pause}
         onReset={reset}
-        onDurationChange={setDuration}
         onSoundMutedChange={toggleSound}
       />
     </main>
