@@ -25,6 +25,8 @@ type TimerSettingsResponse = {
 };
 
 const presets = [15, 20, 25, 45, 60];
+const TIMER_SOUND_MUTED_KEY = "aurelion-timer-sound-muted";
+const TIMER_AUDIO_CHANNEL = "aurelion-timer-audio";
 
 function clamp(n: number, min: number, max: number) {
   return Math.max(min, Math.min(max, n));
@@ -60,6 +62,7 @@ export function TimerPanel() {
   const [animationIcon, setAnimationIcon] = useState("Zap");
   const [soundType, setSoundType] = useState("water");
   const [soundUrl, setSoundUrl] = useState("/media/water.mp3");
+  const [soundMuted, setSoundMuted] = useState(false);
   const [favoriteMinutes, setFavoriteMinutes] = useState<number>(25);
   const [latestMinutes, setLatestMinutes] = useState<number>(25);
   const [animationParticles, setAnimationParticles] = useState<Array<{ id: number; x: number; y: number }>>([]);
@@ -75,7 +78,29 @@ export function TimerPanel() {
   const audioContextRef = useRef<AudioContext | null>(null);
   const timerAudioRef = useRef<HTMLAudioElement | null>(null);
   const shouldAudioPlayRef = useRef(false);
+  const soundMutedRef = useRef(false);
+  const timerStatusRef = useRef<TimerStatus>(status);
+  const soundPreferenceHandlerRef = useRef<(muted: boolean) => void>(() => {});
+  timerStatusRef.current = status;
   const lastAdjustmentSoundAtRef = useRef(0);
+
+  useEffect(() => {
+    const storedMuted = window.localStorage.getItem(TIMER_SOUND_MUTED_KEY) === "true";
+    soundMutedRef.current = storedMuted;
+    const stateUpdate = window.setTimeout(() => setSoundMuted(storedMuted), 0);
+
+    const channel = new BroadcastChannel(TIMER_AUDIO_CHANNEL);
+    channel.onmessage = (event) => {
+      const muted = event.data?.muted;
+      if (typeof muted !== "boolean") return;
+      soundPreferenceHandlerRef.current(muted);
+    };
+
+    return () => {
+      window.clearTimeout(stateUpdate);
+      channel.close();
+    };
+  }, []);
 
   useEffect(() => {
     const fetchSettings = async () => {
@@ -168,7 +193,7 @@ export function TimerPanel() {
   // Handle tab visibility: resume audio when returning to tab
   useEffect(() => {
     const handleVisibilityChange = () => {
-      if (!document.hidden && shouldAudioPlayRef.current) {
+        if (!document.hidden && shouldAudioPlayRef.current && !soundMutedRef.current) {
         const audio = timerAudioRef.current;
         if (audio) {
           try {
@@ -567,7 +592,7 @@ export function TimerPanel() {
     }, 800);
 
     const resolvedSoundUrl = normalizeSoundUrl(soundUrl);
-    if (!resolvedSoundUrl) return;
+    if (!resolvedSoundUrl || soundMutedRef.current) return;
 
     const existingAudio = timerAudioRef.current;
     if (existingAudio) {
@@ -619,6 +644,10 @@ export function TimerPanel() {
   };
 
   const resumeAudio = () => {
+    if (soundMutedRef.current) {
+      shouldAudioPlayRef.current = false;
+      return;
+    }
     shouldAudioPlayRef.current = true;
     const audio = timerAudioRef.current;
     if (audio) {
@@ -641,6 +670,25 @@ export function TimerPanel() {
         // Silent fail
       }
     }
+  };
+
+  const applySoundMuted = (muted: boolean) => {
+    soundMutedRef.current = muted;
+    setSoundMuted(muted);
+    window.localStorage.setItem(TIMER_SOUND_MUTED_KEY, String(muted));
+    if (muted) pauseAudio();
+    else if (timerStatusRef.current === "running") {
+      if (timerAudioRef.current) resumeAudio();
+      else playTimerAnimation();
+    }
+  };
+  soundPreferenceHandlerRef.current = applySoundMuted;
+
+  const updateSoundMuted = (muted: boolean) => {
+    applySoundMuted(muted);
+    const channel = new BroadcastChannel(TIMER_AUDIO_CHANNEL);
+    channel.postMessage({ muted });
+    channel.close();
   };
 
   const handleContextMenu = (e: React.MouseEvent<SVGSVGElement>) => {
@@ -748,7 +796,7 @@ export function TimerPanel() {
       transition={{ duration: 0.3 }}
       className="relative flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border/40 bg-card/50 p-6"
     >
-      <div className="absolute right-5 top-5 z-10"><AlarmDock remainingSec={remainingSec} durationMin={durationMin} status={status} repeat={repeatTimer} onStart={start} onPause={pause} onReset={restart} onSetDuration={applyDuration} onRepeatChange={setRepeatTimer} /></div>
+      <div className="absolute right-5 top-5 z-10"><AlarmDock remainingSec={remainingSec} durationMin={durationMin} status={status} repeat={repeatTimer} soundMuted={soundMuted} onStart={start} onPause={pause} onReset={restart} onSetDuration={applyDuration} onRepeatChange={setRepeatTimer} onSoundMutedChange={updateSoundMuted} /></div>
       <TimerCustomizer onSettingsChange={(newSettings) => {
         setAnimationIcon(newSettings.animationIcon);
         setSoundType(newSettings.soundType);

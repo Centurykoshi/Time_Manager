@@ -195,7 +195,7 @@ app.whenReady().then(() => {
     if (!alarmWindow || alarmWindow.isDestroyed()) return;
     alarmWindow.setResizable(false);
     alarmWindow.setMinimumSize(1, 1);
-    alarmWindow.setSize(66, 66);
+    alarmWindow.setSize(86, 72);
   });
   ipcMain.on("alarm:expand", () => {
     if (!alarmWindow || alarmWindow.isDestroyed()) return;
