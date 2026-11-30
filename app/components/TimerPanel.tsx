@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { Play, Pause, RotateCcw, Heart, History } from "lucide-react";
+import { Play, Pause, RotateCcw, Heart, History, Volume2, VolumeX } from "lucide-react";
 import { Button } from "./ui/button";
 import { TimerCustomizer } from "./TimerCustomizer";
 import { useSfx } from "./SfxProvider";
@@ -57,7 +57,6 @@ export function TimerPanel() {
   const [remainingSec, setRemainingSec] = useState<number>(25 * 60);
   const [activeDurationSec, setActiveDurationSec] = useState<number>(25 * 60);
   const [status, setStatus] = useState<TimerStatus>("idle");
-  const [repeatTimer, setRepeatTimer] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [animationIcon, setAnimationIcon] = useState("Zap");
   const [soundType, setSoundType] = useState("water");
@@ -289,22 +288,6 @@ export function TimerPanel() {
     timerEndAtRef.current = null;
     setActiveDurationSec(resolvedDuration);
     setDurationMin(Math.max(1, Math.round(resolvedDuration / 60)));
-
-    if (showEnded && repeatTimer) {
-      const nextEndAt = Date.now() + resolvedDuration * 1000;
-      timerEndAtRef.current = nextEndAt;
-      setStatus("running");
-      setRemainingSec(resolvedDuration);
-      startTicking(resolvedDuration);
-      void persistTimerState({
-        timerStatus: "running",
-        timerDurationSec: resolvedDuration,
-        timerRemainingSec: resolvedDuration,
-        timerEndsAt: new Date(nextEndAt).toISOString(),
-      });
-      savedRunRef.current = false;
-      return;
-    }
 
     if (showEnded) {
       setStatus("ended");
@@ -796,7 +779,7 @@ export function TimerPanel() {
       transition={{ duration: 0.3 }}
       className="relative flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border/40 bg-card/50 p-6"
     >
-      <div className="absolute right-5 top-5 z-10"><AlarmDock remainingSec={remainingSec} durationMin={durationMin} status={status} repeat={repeatTimer} soundMuted={soundMuted} onStart={start} onPause={pause} onReset={restart} onSetDuration={applyDuration} onRepeatChange={setRepeatTimer} onSoundMutedChange={updateSoundMuted} /></div>
+      <div className="absolute right-5 top-5 z-10"><AlarmDock remainingSec={remainingSec} durationMin={durationMin} status={status} soundMuted={soundMuted} onStart={start} onPause={pause} onReset={restart} onSetDuration={applyDuration} onSoundMutedChange={updateSoundMuted} /></div>
       <TimerCustomizer onSettingsChange={(newSettings) => {
         setAnimationIcon(newSettings.animationIcon);
         setSoundType(newSettings.soundType);
@@ -910,6 +893,25 @@ export function TimerPanel() {
             <Button onClick={toggleTimer} className="h-11 gap-2 px-6">
               {status === "running" ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
               {primaryButtonLabel}
+            </Button>
+          </motion.div>
+          <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
+            <Button
+              onClick={() => updateSoundMuted(!soundMuted)}
+              variant="outline"
+              size="icon"
+              aria-label={soundMuted ? "Unmute timer sound" : "Mute timer sound"}
+              aria-pressed={soundMuted}
+              title={soundMuted ? "Unmute timer sound" : "Mute timer sound"}
+            >
+              <motion.span
+                key={soundMuted ? "muted" : "unmuted"}
+                initial={{ scale: 0.7, rotate: -20, opacity: 0 }}
+                animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                transition={{ duration: 0.18 }}
+              >
+                {soundMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+              </motion.span>
             </Button>
           </motion.div>
           <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>

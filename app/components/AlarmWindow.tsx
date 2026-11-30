@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bell, Minus, Pause, Play, Repeat2, RotateCcw, Volume2, VolumeX, X, PanelsTopLeft } from "lucide-react";
+import { Bell, Minus, Pause, Play, RotateCcw, Volume2, VolumeX, X, PanelsTopLeft } from "lucide-react";
 import { motion } from "framer-motion";
 
 type TimerStatus = "IDLE" | "RUNNING" | "PAUSED";
@@ -14,7 +14,6 @@ const format = (seconds: number) => `${String(Math.floor(Math.max(0, seconds) / 
 
 export function AlarmWindow() {
   const [settings, setSettings] = useState(initial);
-  const [repeat, setRepeat] = useState(false);
   const [soundMuted, setSoundMuted] = useState(false);
   const [now, setNow] = useState(0);
   const [compact, setCompact] = useState(false);
@@ -111,10 +110,10 @@ export function AlarmWindow() {
   const remaining = activeSettings.timerStatus === "RUNNING" && activeSettings.timerEndsAt ? Math.max(0, Math.ceil((new Date(activeSettings.timerEndsAt).getTime() - now) / 1000)) : activeSettings.timerRemainingSec;
   useEffect(() => {
     if (remaining !== 0 || activeSettings.timerStatus !== "RUNNING") return;
-    const next = repeat ? { timerStatus: "RUNNING" as const, timerRemainingSec: activeSettings.timerDurationSec, timerEndsAt: new Date(Date.now() + activeSettings.timerDurationSec * 1000).toISOString() } : { timerStatus: "IDLE" as const, timerRemainingSec: activeSettings.timerDurationSec, timerEndsAt: null };
+    const next = { timerStatus: "IDLE" as const, timerRemainingSec: activeSettings.timerDurationSec, timerEndsAt: null };
     const id = window.setTimeout(() => void update(next), 0);
     return () => window.clearTimeout(id);
-  }, [remaining, activeSettings.timerStatus, activeSettings.timerDurationSec, repeat]);
+  }, [remaining, activeSettings.timerStatus, activeSettings.timerDurationSec]);
 
   useEffect(() => {
     const channel = new BroadcastChannel("aurelion-timer");
@@ -163,7 +162,6 @@ export function AlarmWindow() {
     <section className="text-center"><div className="font-mono text-[1.5rem] leading-none tracking-tight">{format(remaining)}</div><div className={`mt-1 text-[9px] tracking-[0.08em] ${darkTheme ? "text-[#bba982]" : "text-stone-500"}`}>{activeSettings.timerStatus === "RUNNING" ? "Running" : activeSettings.timerStatus === "PAUSED" ? "Paused" : `All the best, ${greetingName || "friend"}`}</div></section>
     <footer className="flex items-center justify-center gap-1 [app-region:no-drag]">
       <button onClick={activeSettings.timerStatus === "RUNNING" ? pause : start} className="flex items-center gap-1 rounded-md bg-[#e6b84f] px-2 py-1.5 text-[10px] font-medium text-[#241c15]">{activeSettings.timerStatus === "RUNNING" ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}{activeSettings.timerStatus === "RUNNING" ? "Pause" : activeSettings.timerStatus === "PAUSED" ? "Resume" : "Start"}</button>
-      <button onClick={() => setRepeat((value) => !value)} className={`rounded-md border p-1.5 ${repeat ? "border-[#e6b84f] bg-[#e6b84f] text-[#241c15]" : "border-white/10 text-[#bba982] hover:bg-white/10"}`} aria-label={repeat ? "Disable repeat" : "Enable repeat"} aria-pressed={repeat} title={repeat ? "Repeat on" : "Repeat off"}><Repeat2 className="h-3 w-3" /></button>
       <button onClick={toggleSound} className="rounded-md border border-white/10 p-1.5 text-[#bba982] hover:bg-white/10" aria-label={soundMuted ? "Unmute timer sound" : "Mute timer sound"} aria-pressed={soundMuted} title={soundMuted ? "Unmute timer sound" : "Mute timer sound"}>
         <motion.span key={soundMuted ? "muted" : "unmuted"} initial={{ scale: 0.7, rotate: -20, opacity: 0 }} animate={{ scale: 1, rotate: 0, opacity: 1 }} transition={{ duration: 0.18 }}>
           {soundMuted ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
