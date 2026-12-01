@@ -167,6 +167,25 @@
   --shadow-2xl: var(--shadow-2xl);
 }
 
+.timer-bell-glow {
+  animation: timer-bell-glow 1.8s ease-in-out infinite;
+}
+
+@keyframes timer-bell-glow {
+  0%, 100% {
+    filter: drop-shadow(0 0 2px var(--primary));
+  }
+  50% {
+    filter: drop-shadow(0 0 8px var(--primary));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .timer-bell-glow {
+    animation: none;
+    filter: drop-shadow(0 0 5px var(--primary));
+  }
+}
 
 @layer base {
   * {

@@ -2,6 +2,7 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { Home, ListTodo, Target, Trophy } from "lucide-react";
+import Image from "next/image";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import type { DashboardSnapshot } from "@/lib/dashboard-types";
@@ -84,11 +85,8 @@ export function Sidebar({
         <SidebarHeader className="border-b border-sidebar-border/60 px-2 py-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3 group-data-[collapsible=icon]:hidden">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm mt-0.5">
-                <svg className="h-4.5 w-4.5" viewBox="0 0 14 14" fill="none" aria-hidden="true">
-                  <circle cx="7" cy="7" r="5" stroke="currentColor" strokeWidth="1.5" />
-                  <circle cx="7" cy="7" r="2" fill="currentColor" />
-                </svg>
+              <div className="mt-0.5 flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl bg-white p-1 shadow-sm">
+                <Image src="/focusflow-icon.png" alt="" width={40} height={40} priority className="h-full w-full object-contain" />
               </div>
               <div className="text-sm font-semibold tracking-wide text-sidebar-foreground">FocusFlow</div>
             </div>

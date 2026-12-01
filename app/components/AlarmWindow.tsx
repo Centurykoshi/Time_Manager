@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Bell, Volume2, VolumeX } from "lucide-react";
 import { motion } from "framer-motion";
-import { TimuControls, type TimuStatus } from "./TimuControls";
+import { TimuControls, type TimuStatus, type TimuWheelDirection } from "./TimuControls";
 
 type TimerStatus = "IDLE" | "RUNNING" | "PAUSED";
 type Settings = { timerDurationSec: number; timerRemainingSec: number; timerStatus: TimerStatus; timerEndsAt: string | null };
@@ -11,22 +11,44 @@ const initial: Settings = { timerDurationSec: 1500, timerRemainingSec: 1500, tim
 const TIMER_SOUND_MUTED_KEY = "aurelion-timer-sound-muted";
 const TIMER_AUDIO_CHANNEL = "aurelion-timer-audio";
 
+function normalizeSettings(settings: Settings): Settings {
+  const timerStatus = String(settings.timerStatus).toUpperCase();
+  return {
+    ...settings,
+    timerStatus: timerStatus === "RUNNING" || timerStatus === "PAUSED" ? timerStatus : "IDLE",
+  };
+}
+
 export function AlarmWindow() {
   const [settings, setSettings] = useState(initial);
   const [soundMuted, setSoundMuted] = useState(false);
   const [now, setNow] = useState(0);
   const [compact, setCompact] = useState(false);
+  const wheelSaveTimeoutRef = useRef<number | null>(null);
+  const wheelDurationSecRef = useRef<number | null>(null);
+
+  const cancelWheelSave = () => {
+    if (wheelSaveTimeoutRef.current !== null) {
+      window.clearTimeout(wheelSaveTimeoutRef.current);
+      wheelSaveTimeoutRef.current = null;
+    }
+    wheelDurationSecRef.current = null;
+  };
+
+  useEffect(() => () => {
+    if (wheelSaveTimeoutRef.current !== null) window.clearTimeout(wheelSaveTimeoutRef.current);
+  }, []);
 
   const load = async () => {
     const response = await fetch("/api/timer-settings");
     if (response.ok) {
-      setSettings((await response.json()) as Settings);
+      setSettings(normalizeSettings((await response.json()) as Settings));
     }
   };
   const update = async (patch: Partial<Settings>) => {
     const response = await fetch("/api/timer-settings", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
     if (response.ok) {
-      const next = (await response.json()) as Settings;
+      const next = normalizeSettings((await response.json()) as Settings);
       setSettings(next);
       const channel = new BroadcastChannel("aurelion-timer");
       channel.postMessage(next);
@@ -76,22 +98,42 @@ export function AlarmWindow() {
 
   useEffect(() => {
     const channel = new BroadcastChannel("aurelion-timer");
-    channel.onmessage = (event) => setSettings(event.data as Settings);
+    channel.onmessage = (event) => {
+      cancelWheelSave();
+      setSettings(normalizeSettings(event.data as Settings));
+    };
     const refresh = () => { void load(); };
     window.addEventListener("focus", refresh);
     return () => { channel.close(); window.removeEventListener("focus", refresh); };
   }, []);
 
-  const commitLocal = (next: Settings) => {
+  const broadcastLocal = (next: Settings) => {
     setSettings(next);
     const channel = new BroadcastChannel("aurelion-timer");
     channel.postMessage(next);
     channel.close();
+  };
+  const commitLocal = (next: Settings) => {
+    cancelWheelSave();
+    broadcastLocal(next);
     void update(next);
   };
   const start = () => commitLocal({ ...activeSettings, timerStatus: "RUNNING", timerRemainingSec: remaining, timerEndsAt: new Date(Date.now() + remaining * 1000).toISOString() });
   const pause = () => commitLocal({ ...activeSettings, timerStatus: "PAUSED", timerRemainingSec: remaining, timerEndsAt: null });
   const reset = () => commitLocal({ ...activeSettings, timerStatus: "IDLE", timerRemainingSec: activeSettings.timerDurationSec, timerEndsAt: null });
+  const adjustDuration = (direction: TimuWheelDirection) => {
+    if (status !== "idle") return;
+    const timerDurationSec = Math.max(60, Math.min(60 * 180, (wheelDurationSecRef.current ?? activeSettings.timerDurationSec) + direction * 60));
+    wheelDurationSecRef.current = timerDurationSec;
+    broadcastLocal({ ...activeSettings, timerDurationSec, timerRemainingSec: timerDurationSec, timerStatus: "IDLE", timerEndsAt: null });
+    if (wheelSaveTimeoutRef.current !== null) window.clearTimeout(wheelSaveTimeoutRef.current);
+    wheelSaveTimeoutRef.current = window.setTimeout(() => {
+      wheelSaveTimeoutRef.current = null;
+      const durationSec = wheelDurationSecRef.current ?? timerDurationSec;
+      wheelDurationSecRef.current = null;
+      void update({ timerStatus: "IDLE", timerDurationSec: durationSec, timerRemainingSec: durationSec, timerEndsAt: null });
+    }, 3000);
+  };
   const toggleSound = () => {
     const muted = !soundMuted;
     setSoundMuted(muted);
@@ -105,7 +147,7 @@ export function AlarmWindow() {
   if (compact) return (
     <main className="relative flex h-screen w-screen items-center justify-center bg-transparent [app-region:drag]">
       <button onClick={() => { setCompact(false); desktop?.expandAlarm(); }} className="flex h-[48px] w-[48px] cursor-pointer items-center justify-center border-0 bg-transparent p-0 text-primary [app-region:no-drag]" aria-label="Open Timu">
-        <Bell className={`h-8 w-8 transition-[filter] duration-300 ${activeSettings.timerStatus === "RUNNING" ? "drop-shadow-sm" : ""}`} fill="currentColor" />
+        <Bell className={`h-8 w-8 ${activeSettings.timerStatus === "RUNNING" ? "timer-bell-glow" : ""}`} fill="currentColor" />
       </button>
       <button onClick={toggleSound} className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full border border-primary/30 bg-background/90 text-primary shadow-lg [app-region:no-drag]" aria-label={soundMuted ? "Unmute timer sound" : "Mute timer sound"} aria-pressed={soundMuted} title={soundMuted ? "Unmute timer sound" : "Mute timer sound"}>
         <motion.span key={soundMuted ? "muted" : "unmuted"} initial={{ scale: 0.7, rotate: -20, opacity: 0 }} animate={{ scale: 1, rotate: 0, opacity: 1 }} transition={{ duration: 0.18 }}>
@@ -130,6 +172,7 @@ export function AlarmWindow() {
         onStart={start}
         onPause={pause}
         onReset={reset}
+        onWheelAdjust={adjustDuration}
         onSoundMutedChange={toggleSound}
       />
     </main>

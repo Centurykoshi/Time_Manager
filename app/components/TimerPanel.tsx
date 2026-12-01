@@ -9,6 +9,7 @@ import { useSfx } from "./SfxProvider";
 import { notifyTimerComplete } from "@/lib/notifications";
 import { getTimeZoneHeaders } from "@/lib/timezone";
 import { AlarmDock } from "./AlarmDock";
+import type { TimuWheelDirection } from "./TimuControls";
 
 type TimerStatus = "idle" | "running" | "paused" | "ended";
 
@@ -71,6 +72,8 @@ export function TimerPanel() {
   const timerEndAtRef = useRef<number | null>(null);
   const remainingSecRef = useRef(remainingSec);
   remainingSecRef.current = remainingSec;
+  const wheelSaveTimeoutRef = useRef<number | null>(null);
+  const wheelDurationMinRef = useRef<number | null>(null);
 
   const tickRef = useRef<number | null>(null);
   const savedRunRef = useRef(false);
@@ -84,6 +87,18 @@ export function TimerPanel() {
   const soundPreferenceHandlerRef = useRef<(muted: boolean) => void>(() => {});
   timerStatusRef.current = status;
   const lastAdjustmentSoundAtRef = useRef(0);
+
+  const cancelWheelSave = () => {
+    if (wheelSaveTimeoutRef.current !== null) {
+      window.clearTimeout(wheelSaveTimeoutRef.current);
+      wheelSaveTimeoutRef.current = null;
+    }
+    wheelDurationMinRef.current = null;
+  };
+
+  useEffect(() => () => {
+    if (wheelSaveTimeoutRef.current !== null) window.clearTimeout(wheelSaveTimeoutRef.current);
+  }, []);
 
   useEffect(() => {
     const storedMuted = window.localStorage.getItem(TIMER_SOUND_MUTED_KEY) === "true";
@@ -155,6 +170,7 @@ export function TimerPanel() {
   }, []);
 
   const applyExternalTimerState = (next: TimerSettingsResponse) => {
+    cancelWheelSave();
     const previousStatus = status;
     const duration = clamp(Math.round(next.timerDurationSec ?? activeDurationSec), 60, 60 * 180);
     const nextStatus = (next.timerStatus?.toLowerCase() as TimerStatus) || "idle";
@@ -363,6 +379,7 @@ export function TimerPanel() {
   const applyDuration = (minutes: number) => {
     // Only apply duration changes when timer is idle
     if (status !== "idle") return;
+    cancelWheelSave();
 
     const nextMinutes = clamp(minutes, 1, 180);
     const nextSeconds = clamp(Math.round(nextMinutes * 60), 60, 60 * 180);
@@ -410,6 +427,7 @@ export function TimerPanel() {
 
   const start = () => {
     if (status === "running") return;
+    cancelWheelSave();
 
     if (status !== "paused") {
       // fresh start
@@ -445,6 +463,7 @@ export function TimerPanel() {
 
   const pause = () => {
     if (status !== "running") return;
+    cancelWheelSave();
     const pausedRemaining = timerEndAtRef.current ? Math.max(0, Math.ceil((timerEndAtRef.current - Date.now()) / 1000)) : remainingSec;
     timerEndAtRef.current = null;
     setRemainingSec(pausedRemaining);
@@ -461,6 +480,7 @@ export function TimerPanel() {
   };
 
   const restart = async () => {
+    cancelWheelSave();
     const resolvedRemaining = timerEndAtRef.current ? Math.max(0, Math.ceil((timerEndAtRef.current - Date.now()) / 1000)) : remainingSec;
     const elapsedSeconds = activeDurationSec - resolvedRemaining;
 
@@ -745,21 +765,36 @@ export function TimerPanel() {
     };
   }, [isDragging, status, durationMin]);
 
-  const handleWheel = (e: React.WheelEvent<SVGSVGElement>) => {
+  const adjustDurationByWheel = (direction: TimuWheelDirection) => {
     if (status !== "idle") return;
-    
-    e.preventDefault();
-    const direction = e.deltaY > 0 ? -1 : 1; // Scroll down = decrease, scroll up = increase
-    const newMinutes = clamp(durationMin + direction, 1, 180);
+    const newMinutes = clamp((wheelDurationMinRef.current ?? durationMin) + direction, 1, 180);
     const newSeconds = newMinutes * 60;
-
+    wheelDurationMinRef.current = newMinutes;
     setDurationMin(newMinutes);
     setRemainingSec(newSeconds);
     setActiveDurationSec(newSeconds);
+    broadcastTimerState({ timerStatus: "idle", timerDurationSec: newSeconds, timerRemainingSec: newSeconds, timerEndsAt: null });
 
-    // Play sound for adjustment
-    const freq = direction > 0 ? 880 : 700;
-    void playAdjustmentSound(freq);
+    if (wheelSaveTimeoutRef.current !== null) window.clearTimeout(wheelSaveTimeoutRef.current);
+    wheelSaveTimeoutRef.current = window.setTimeout(() => {
+      wheelSaveTimeoutRef.current = null;
+      const durationSec = (wheelDurationMinRef.current ?? newMinutes) * 60;
+      wheelDurationMinRef.current = null;
+      void persistTimerState({
+        timerStatus: "idle",
+        timerDurationSec: durationSec,
+        timerRemainingSec: durationSec,
+        timerEndsAt: null,
+      });
+    }, 3000);
+
+    void playAdjustmentSound(direction > 0 ? 880 : 700);
+  };
+
+  const handleWheel = (e: React.WheelEvent<SVGSVGElement>) => {
+    if (status !== "idle") return;
+    e.preventDefault();
+    if (e.deltaY !== 0) adjustDurationByWheel(e.deltaY > 0 ? -1 : 1);
   };
 
   const toggleTimer = () => {
@@ -799,7 +834,7 @@ export function TimerPanel() {
       transition={{ duration: 0.3 }}
       className="relative flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border/40 bg-card/50 p-6"
     >
-      <div className="absolute right-5 top-5 z-10"><AlarmDock remainingSec={remainingSec} status={status} soundMuted={soundMuted} onStart={start} onPause={pause} onReset={restart} onSoundMutedChange={updateSoundMuted} /></div>
+      <div className="absolute right-5 top-5 z-10"><AlarmDock remainingSec={remainingSec} status={status} soundMuted={soundMuted} onStart={start} onPause={pause} onReset={restart} onWheelAdjust={adjustDurationByWheel} onSoundMutedChange={updateSoundMuted} /></div>
       <TimerCustomizer onSettingsChange={(newSettings) => {
         setAnimationIcon(newSettings.animationIcon);
         setSoundType(newSettings.soundType);

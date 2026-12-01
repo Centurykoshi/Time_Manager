@@ -17,6 +17,7 @@ declare global {
 }
 
 export type TimuStatus = "idle" | "running" | "paused" | "ended";
+export type TimuWheelDirection = -1 | 1;
 
 type TimuControlsProps = {
   remainingSec: number;
@@ -30,6 +31,7 @@ type TimuControlsProps = {
   onStart: () => void;
   onPause: () => void;
   onReset: () => void;
+  onWheelAdjust: (direction: TimuWheelDirection) => void;
   onSoundMutedChange: (muted: boolean) => void;
 };
 
@@ -48,6 +50,7 @@ export function TimuControls({
   onStart,
   onPause,
   onReset,
+  onWheelAdjust,
   onSoundMutedChange,
 }: TimuControlsProps) {
   const running = status === "running";
@@ -59,7 +62,7 @@ export function TimuControls({
         <span className="text-[9px] font-medium uppercase tracking-[0.18em]">Timu</span>
         <div className="flex items-center gap-1 [app-region:no-drag]">
           <button onClick={onCompact} className="rounded p-1 text-muted-foreground transition-colors hover:bg-secondary hover:text-secondary-foreground" aria-label="Make Timu compact" title="Compact Timu">
-            <Bell className="h-3.5 w-3.5" />
+            <Bell className={`h-3.5 w-3.5 ${running ? "timer-bell-glow" : ""}`} />
           </button>
           <button onClick={onMinimize} className="rounded p-1 text-muted-foreground transition-colors hover:bg-secondary hover:text-secondary-foreground" aria-label="Minimize Timu" title="Minimize Timu">
             <Minus className="h-3.5 w-3.5" />
@@ -69,7 +72,15 @@ export function TimuControls({
           </button>
         </div>
       </header>
-      <div className="py-3 text-center">
+      <div
+        className="py-3 text-center [app-region:no-drag]"
+        title={status === "idle" ? "Scroll to adjust by one minute" : undefined}
+        onWheel={(event) => {
+          if (status !== "idle") return;
+          event.preventDefault();
+          if (event.deltaY !== 0) onWheelAdjust(event.deltaY > 0 ? -1 : 1);
+        }}
+      >
         <div className="font-mono text-[1.4rem] leading-none tracking-tight">{formatTime(remainingSec)}</div>
         <div className="mt-1 text-[9px] tracking-[0.08em] text-muted-foreground">{statusLabel}</div>
       </div>

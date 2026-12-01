@@ -32,6 +32,11 @@ function focusMainWindow() {
   mainWindow.focus();
 }
 
+function closeAlarmWindow() {
+  if (!alarmWindow || alarmWindow.isDestroyed()) return;
+  alarmWindow.close();
+}
+
 function handleAuthLink(rawUrl) {
   if (!rawUrl || !rawUrl.startsWith("focusflow://auth")) return;
   let parsed;
@@ -91,6 +96,7 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 860,
+    icon: path.join(__dirname, "icon.ico"),
     minWidth: 900,
     minHeight: 640,
     show: false,
@@ -114,6 +120,7 @@ function createWindow() {
   mainWindow.once("ready-to-show", focusMainWindow);
   mainWindow.loadURL(pendingAuthUrl || `${appUrl}/?desktop=1`);
   pendingAuthUrl = undefined;
+  mainWindow.on("close", closeAlarmWindow);
   mainWindow.on("closed", () => { mainWindow = null; });
 }
 
@@ -122,6 +129,7 @@ function createAlarmWindow() {
   alarmWindow = new BrowserWindow({
     width: 320,
     height: 220,
+    icon: path.join(__dirname, "icon.ico"),
     minWidth: 1,
     minHeight: 1,
     frame: false,
@@ -180,7 +188,10 @@ app.whenReady().then(() => {
     }
     focusMainWindow();
   });
-  ipcMain.on("window:close", () => mainWindow?.hide());
+  ipcMain.on("window:close", () => {
+    mainWindow?.hide();
+    closeAlarmWindow();
+  });
   ipcMain.on("window:always-on-top", (_, value) => mainWindow?.setAlwaysOnTop(Boolean(value), "floating"));
   ipcMain.on("window:sign-in", () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;

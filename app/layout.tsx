@@ -11,6 +11,10 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-sans" });
 export const metadata: Metadata = {
   title: "FocusFlow",
   description: "A FocusFlow dashboard for focused work, tasks, goals, and study sessions.",
+  icons: {
+    icon: "/focusflow-icon.png",
+    apple: "/focusflow-icon.png",
+  },
 };
 
 export default function RootLayout({
