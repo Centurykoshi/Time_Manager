@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@import "./components/theme-presets.css";
+@import "./components/animated-theme-presets.css";
 
 @custom-variant dark (&:is(.dark *));
 @import "tailwindcss";

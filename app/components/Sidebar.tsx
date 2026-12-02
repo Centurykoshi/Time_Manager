@@ -3,7 +3,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { Home, ListTodo, Target, Trophy } from "lucide-react";
 import Image from "next/image";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import type { DashboardSnapshot } from "@/lib/dashboard-types";
 import {
@@ -25,6 +25,7 @@ import {
   TooltipTrigger,
 } from "@/app/components/ui/tooltip";
 import { UserSummaryModal } from "./UserSummaryModal";
+import { useTheme } from "./ThemeProvider";
 
 type SidebarPage = "main" | "todos" | "goals" | "xp";
 
@@ -62,6 +63,8 @@ export function Sidebar({
   snapshot 
 }: SidebarProps) {
   const [isUserModalOpen, setIsUserModalOpen] = useState(false);
+  const { loadColorTheme, colorTheme } = useTheme();
+  const transparentFrame = colorTheme === "aurora" || colorTheme === "cosmic-tide";
   
   const items = navigationItems.map((item) => {
     if (item.key === "todos") return { ...item, badge: todoCount };
@@ -79,10 +82,20 @@ export function Sidebar({
     .map((n) => n[0].toUpperCase())
     .join("");
 
+  useEffect(() => {
+    if (user?.email) void loadColorTheme();
+  }, [user?.email, loadColorTheme]);
+
   return (
     <>
-      <SidebarShell collapsible="icon" className="border-r border-sidebar-border/60 bg-sidebar/95 backdrop-blur-xl">
-        <SidebarHeader className="border-b border-sidebar-border/60 px-2 py-3">
+      <SidebarShell
+        collapsible="icon"
+        className={cn(
+          "bg-sidebar/95 backdrop-blur-xl",
+          transparentFrame ? "border-r border-r-transparent" : "border-r border-sidebar-border/60",
+        )}
+      >
+        <SidebarHeader className="border-b border-b-transparent px-2 py-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3 group-data-[collapsible=icon]:hidden">
               <div className="mt-0.5 flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl bg-white p-1 shadow-sm">

@@ -1,9 +1,11 @@
 ﻿"use client";
 
 import { motion } from "framer-motion";
-import { CheckCircle2, Clock, Flame, LogOut, Trophy } from "lucide-react";
+import { Check, CheckCircle2, Clock, Flame, LogOut, Trophy } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader } from "@/app/components/ui/sheet";
 import type { DashboardSnapshot } from "@/lib/dashboard-types";
+import { colorThemes } from "@/lib/color-themes";
+import { useTheme } from "./ThemeProvider";
 
 interface UserSummaryModalProps {
   isOpen: boolean;
@@ -23,6 +25,7 @@ function formatStudyTime(minutes: number) {
 }
 
 export function UserSummaryModal({ isOpen, onClose, user, snapshot }: UserSummaryModalProps) {
+  const { colorTheme, setColorTheme } = useTheme();
   const userEmail = user?.email || "user@example.com";
   const isGoogle = user?.provider === "google";
   const initials = (user?.name || user?.email || "U")
@@ -70,6 +73,37 @@ export function UserSummaryModal({ isOpen, onClose, user, snapshot }: UserSummar
         </SheetHeader>
 
         <div className="px-6 py-6 space-y-6 overflow-auto max-h-[calc(100vh-96px)]">
+          <section className="space-y-3">
+            <div>
+              <h3 className="text-sm font-semibold">Choose your theme</h3>
+              <p className="text-xs text-muted-foreground">Your selection is saved to your account.</p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {colorThemes.map((item) => {
+                const selected = colorTheme === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => void setColorTheme(item.id)}
+                    aria-pressed={selected}
+                    className={`rounded-xl border p-2 text-left transition-colors hover:border-primary/60 ${selected ? "border-primary bg-primary/10" : "border-border/50 bg-card/40"}`}
+                  >
+                    <span className="mb-2 flex h-7 overflow-hidden rounded-md border border-border/30">
+                      {item.swatches.map((color, index) => (
+                        <span key={index} className="flex-1" style={{ backgroundColor: color }} />
+                      ))}
+                    </span>
+                    <span className="flex items-center justify-between gap-1 text-xs font-medium">
+                      {item.name}
+                      {selected && <Check className="h-3.5 w-3.5 text-primary" aria-hidden="true" />}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
           <div className="grid grid-cols-1 gap-3">
             {[
               {

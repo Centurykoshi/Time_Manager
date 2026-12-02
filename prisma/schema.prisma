@@ -46,6 +46,7 @@ model User {
   email     String @unique
   emailVerified    Boolean   @default(false)
   timezone  String?
+  colorTheme String @default("aurelion")
 
   todos               TodoItem[]
   todoTags            TodoTag[]

@@ -14,6 +14,7 @@ import { XpPage } from "./components/XpPage";
 import { CommandSearch } from "./components/CommandSearch";
 import { SfxProvider, SfxToggleButton } from "./components/SfxProvider";
 import { ThemeToggle } from "./components/ui/theme-toggle";
+import { useTheme } from "./components/ThemeProvider";
 import { Button } from "./components/ui/button";
 import { SidebarProvider, SidebarInset, SidebarTrigger } from "./components/ui/sidebar";
 
@@ -102,6 +103,7 @@ function getServerAlarmWindowMode() {
 }
 
 function DashboardContent() {
+  const { colorTheme } = useTheme();
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
   const [currentPage, setCurrentPage] = useState<SidebarPage>("main");
   const [session, setSession] = useState<any>(null);
@@ -135,6 +137,7 @@ function DashboardContent() {
   const todaysOpenCount = Math.max(0, (snapshot?.todaySummary.todosPlanned ?? 0) - todaysDoneCount);
   const todaysStudyMinutes = snapshot?.todaySummary.studiedMinutes ?? 0;
   const todaysFocusSessions = snapshot?.todaySummary.focusSessions ?? 0;
+  const showAtmosphere = colorTheme === "aurora" || colorTheme === "cosmic-tide";
 
   useEffect(() => {
     let active = true;
@@ -201,14 +204,18 @@ function DashboardContent() {
         session={session}
         snapshot={snapshot}
       />
-      <SidebarInset>
+      <SidebarInset className={showAtmosphere ? "bg-transparent" : undefined}>
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.4 }}
           className="min-h-screen flex flex-col bg-transparent text-foreground"
         >
-        <header className="sticky top-0 z-40 border-b border-border/30 bg-background/65 px-6 py-4 backdrop-blur-xl">
+        <header
+          className={`sticky top-0 z-40 border-b border-b-transparent px-6 py-4 ${
+            showAtmosphere ? "bg-transparent" : "bg-background/65 backdrop-blur-xl"
+          }`}
+        >
           <motion.div
             initial={{ y: -10 }}
             animate={{ y: 0 }}
