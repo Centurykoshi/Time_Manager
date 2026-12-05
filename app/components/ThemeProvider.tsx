@@ -36,6 +36,14 @@ export function ThemeProvider({ children }: React.PropsWithChildren) {
   const [colorTheme, setColorThemeState] = React.useState<ColorThemeId>("aurelion");
   const colorThemeRef = React.useRef<ColorThemeId>("aurelion");
   const colorThemeRequestRef = React.useRef(0);
+  const isAlarmWindow = React.useSyncExternalStore(
+    (onChange) => {
+      window.addEventListener("popstate", onChange);
+      return () => window.removeEventListener("popstate", onChange);
+    },
+    () => new URLSearchParams(window.location.search).get("alarm") === "1",
+    () => false,
+  );
 
   const setCurrentColorTheme = React.useCallback((nextTheme: ColorThemeId) => {
     colorThemeRef.current = nextTheme;
@@ -132,7 +140,7 @@ export function ThemeProvider({ children }: React.PropsWithChildren) {
 
   return (
     <ThemeContext.Provider value={value}>
-      <ThemeAtmosphere theme={colorTheme} />
+      {!isAlarmWindow && <ThemeAtmosphere theme={colorTheme} />}
       <div className="relative z-10 min-h-screen">{children}</div>
     </ThemeContext.Provider>
   );
