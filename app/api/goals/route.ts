@@ -2,43 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/dashboard";
 
-const defaultGroups = [
-  { name: "Weekly", slug: "weekly", type: "WEEKLY" },
-  { name: "Monthly", slug: "monthly", type: "MONTHLY" },
-  { name: "Yearly", slug: "yearly", type: "YEARLY" },
-  { name: "All Time", slug: "all-time", type: "ALL_TIME" },
-] as const;
+import { goalRouteError } from "@/lib/goal-route-error";
 
 export async function GET() {
   try {
     const user = await getCurrentUser();
-    const existingGroups = await prisma.goalGroup.findMany({
-      where: { userId: user.id, slug: { in: defaultGroups.map((group) => group.slug) } },
-      orderBy: { createdAt: "asc" },
-    });
-
-    if (existingGroups.length === 0) {
-      await Promise.all(
-        defaultGroups.map((group) =>
-          prisma.goalGroup.create({
-            data: { userId: user.id, ...group },
-          }),
-        ),
-      );
-    } else if (existingGroups.length < defaultGroups.length) {
-      const existingSlugs = new Set(existingGroups.map((group) => group.slug));
-      const missingGroups = defaultGroups.filter((group) => !existingSlugs.has(group.slug));
-      if (missingGroups.length > 0) {
-        await Promise.all(
-          missingGroups.map((group) =>
-            prisma.goalGroup.create({
-              data: { userId: user.id, ...group },
-            }),
-          ),
-        );
-      }
-    }
-
     const goals = await prisma.goal.findMany({
       where: { userId: user.id, isArchived: false },
       include: { goalGroup: true, goalTag: true },
@@ -47,7 +15,7 @@ export async function GET() {
 
     return NextResponse.json({ goals });
   } catch (error) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return goalRouteError(error);
   }
 }
 
@@ -102,6 +70,6 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ goal }, { status: 201 });
   } catch (error) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return goalRouteError(error);
   }
 }

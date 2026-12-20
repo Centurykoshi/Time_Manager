@@ -117,30 +117,46 @@ export async function getDashboardSnapshot(timeZone = "UTC"): Promise<DashboardS
   const user = await getCurrentUser();
   const now = new Date();
   const todayKey = toDateKeyInTimeZone(now, timeZone);
+  // PostgreSQL's POSIX zone strings use the opposite sign from Intl fixed offsets.
+  const dbTimeZone = /^([+-])(\d\d)(?::?(\d\d))?$/.test(timeZone)
+    ? `UTC${timeZone[0] === "+" ? "-" : "+"}${timeZone.slice(1)}`
+    : timeZone;
   const weekStartKey = startOfWeekKeyInTimeZone(now, timeZone);
   const weekEndKey = addDaysToDateKey(weekStartKey, 6, timeZone);
   const lookbackStart = addLocalDays(toLocalDateOnly(now), -35);
   const lookaheadEnd = addLocalDays(toLocalDateOnly(now), 2);
 
   const [
-    todoTotal,
-    todoDone,
-    allTodos,
+    todoStats,
     studySessionTotals,
     allDailySummaries,
     goalTotal,
     xpRows,
   ] = await Promise.all([
-    prisma.todoItem.count({ where: { userId: user.id } }),
-    prisma.todoItem.count({ where: { userId: user.id, isDone: true } }),
-    prisma.todoItem.findMany({
-      where: { userId: user.id },
-      select: {
-        createdAt: true,
-        isDone: true,
-        difficulty: true,
-      },
-    }),
+    // Prisma's DateTime columns are UTC timestamp-without-time-zone. Match the
+    // browser's local calendar day, including DST gaps/folds, before grouping.
+    // At most four difficulty rows cross the DB boundary even for a large account.
+    prisma.$queryRaw<Array<{
+      difficulty: "EASY" | "MEDIUM" | "HARD" | "BOSS";
+      total: bigint;
+      done: bigint;
+      today_total: bigint;
+      today_done: bigint;
+    }>>(Prisma.sql`
+      SELECT difficulty, COUNT(*) AS total, COUNT(*) FILTER (WHERE "isDone") AS done,
+             COUNT(*) FILTER (WHERE is_today) AS today_total,
+             COUNT(*) FILTER (WHERE is_today AND "isDone") AS today_done
+      FROM (
+        SELECT difficulty, "isDone",
+          CASE
+            WHEN "createdAt" >= ${todayKey}::date - 1 AND "createdAt" < ${todayKey}::date + 2
+            THEN (("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${dbTimeZone})::date = ${todayKey}::date
+            ELSE false
+          END AS is_today
+        FROM "todo_items" WHERE "userId" = ${user.id}
+      ) tasks
+      GROUP BY difficulty
+    `),
     prisma.studySession.aggregate({
       where: { userId: user.id, durationMinutes: { gt: 0 } },
       _sum: { durationMinutes: true },
@@ -202,8 +218,11 @@ export async function getDashboardSnapshot(timeZone = "UTC"): Promise<DashboardS
     summaryByDay.set(key, current);
   }
 
-  const todosTodayTotal = allTodos.filter((todo) => toDateKeyInTimeZone(new Date(todo.createdAt), timeZone) === todayKey).length;
-  const todosTodayDone = allTodos.filter((todo) => todo.isDone && toDateKeyInTimeZone(new Date(todo.createdAt), timeZone) === todayKey).length;
+  const taskCounts = new Map(todoStats.map((row) => [row.difficulty, row]));
+  const todoTotal = todoStats.reduce((sum, row) => sum + Number(row.total), 0);
+  const todoDone = todoStats.reduce((sum, row) => sum + Number(row.done), 0);
+  const todosTodayTotal = todoStats.reduce((sum, row) => sum + Number(row.today_total), 0);
+  const todosTodayDone = todoStats.reduce((sum, row) => sum + Number(row.today_done), 0);
 
   const dailySeries = Array.from({ length: 7 }, (_, index) => {
     const key = addDaysToDateKey(weekStartKey, index, timeZone);
@@ -252,9 +271,9 @@ export async function getDashboardSnapshot(timeZone = "UTC"): Promise<DashboardS
   const xpLevel = getXpLevel(totalXp);
   const difficultyOrder = ["EASY", "MEDIUM", "HARD", "BOSS"] as const;
   const difficultyCounts = difficultyOrder.map((level) => {
-    const levelTodos = allTodos.filter((todo) => todo.difficulty === level);
-    const total = levelTodos.length;
-    const completed = levelTodos.filter((todo) => todo.isDone).length;
+    const row = taskCounts.get(level);
+    const total = Number(row?.total ?? 0);
+    const completed = Number(row?.done ?? 0);
     const completionRate = total > 0 ? Math.round((completed / total) * 100) : 0;
     const percentOfTotal = todoTotal > 0 ? Math.round((total / todoTotal) * 100) : 0;
     return { level, total, completed, completionRate, percentOfTotal };

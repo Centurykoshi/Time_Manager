@@ -2,35 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/dashboard";
 
-const defaultGroups = [
-  { name: "Weekly", slug: "weekly", type: "WEEKLY" },
-  { name: "Monthly", slug: "monthly", type: "MONTHLY" },
-  { name: "Yearly", slug: "yearly", type: "YEARLY" },
-  { name: "All Time", slug: "all-time", type: "ALL_TIME" },
-] as const;
+import { goalRouteError } from "@/lib/goal-route-error";
 
 export async function GET() {
   try {
     const user = await getCurrentUser();
     const groups = await prisma.goalGroup.findMany({ where: { userId: user.id }, orderBy: { createdAt: "asc" } });
 
-    if (groups.length === 0) {
-      const created = [];
-      for (const group of defaultGroups) {
-        created.push(
-          await prisma.goalGroup.upsert({
-            where: { userId_slug: { userId: user.id, slug: group.slug } },
-            update: {},
-            create: { userId: user.id, ...group },
-          }),
-        );
-      }
-      return NextResponse.json({ groups: created });
-    }
-
     return NextResponse.json({ groups });
   } catch (error) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return goalRouteError(error);
   }
 }
 
@@ -61,6 +42,6 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ group }, { status: 201 });
   } catch (error) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return goalRouteError(error);
   }
 }
