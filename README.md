@@ -1,38 +1,36 @@
-# FocusFlow / Time Manager 2.1
+# FocusFlow
 
-FocusFlow combines a study timer, tasks, goals, and progress tracking in a single dashboard. This release is developed on `time-manager-v2.1` separately from `master`.
+[Open FocusFlow](https://focusflow-blue-nine.vercel.app/)
 
-## How it works
+FocusFlow is a study dashboard for timing focus sessions, planning tasks, and tracking progress toward goals. Use it in a browser or through the Windows desktop app.
 
-- **Dashboard:** Start a focus session and check today’s study time, tasks, and progress.
-- **Tasks:** Add and organize tasks, then mark them complete as you work.
-- **Goals and XP:** Set milestones and see how completed work contributes to your progress.
-- **Windows app:** The Electron wrapper opens the web dashboard and offers a separate floating timer alarm.
+![FocusFlow on desktop showing the study timer and tasks](docs/media/focusflow-desktop.jpg)
 
-## What changed in 2.1
+<details>
+<summary>See the mobile dashboard</summary>
 
-- The dashboard shows a startup state immediately and waits to fetch secondary tabs until you open them.
-- Failed timer saves stay available to retry without crediting the same session twice.
-- Task edits can be retried after a connection failure without moving them into guest storage.
-- Dashboard task counts use database summaries, and default goal groups are initialized once.
+![FocusFlow's timer on a phone-width screen](docs/media/focusflow-mobile.jpg)
 
-Run `node --test tests/*.test.mjs` for the focused timer and task-sync regression tests.
+</details>
 
-## Run the web app locally
+## What you can do
 
-You’ll need Node.js 20.9+ and a PostgreSQL database. Use a local or disposable database, not production.
+- **Focus timer:** Start a timed study session and see completed minutes on your dashboard. The Windows app also offers a floating timer alarm.
+- **Tasks:** Add tasks, organize them by priority and difficulty, and mark them done. Signed-in edits that can't sync immediately can be retried.
+- **Goals:** Set milestones for the week, month, year, or longer.
+- **Progress:** See study time, completed sessions, task totals, streaks, and XP.
 
-1. Run `npm ci`.
-2. Add a `.env` with `DATABASE_URL`, `BETTER_AUTH_SECRET`, and `BETTER_AUTH_URL`. Use `http://localhost:3000` for the local auth URL. For Google sign-in, configure `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` for the same environment.
-3. Run `npx prisma migrate deploy` to apply the checked-in migrations to the database.
-4. Run `npm run dev` and open `http://localhost:3000`.
+## Run locally
 
-`npm run lint` checks the source. `npm run build` builds the web app; `npm start` serves that build.
+You'll need Node.js 20.9 or later, npm, and a development PostgreSQL database.
 
-## Run or package the Windows app
+1. Install dependencies with `npm ci`.
+2. Create a local `.env` with `DATABASE_URL`, `BETTER_AUTH_SECRET`, and `BETTER_AUTH_URL`. Use `http://localhost:3000` for the local auth URL. For Google sign-in, also configure `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+3. Apply the checked-in migrations to your development database with `npx prisma migrate deploy`.
+4. Run `npm run dev` and open [localhost:3000](http://localhost:3000).
 
-From the repo root on Windows, use `npm run electron:dev` to open the desktop wrapper, or `npm run electron:build` to create an NSIS installer in `dist/`. The wrapper uses the existing hosted website by default. For a local development session, set `$env:AURELION_APP_URL = 'http://localhost:3000'` in PowerShell before launching it; the wrapper can start the local web server.
+`npm run build` builds the web app, and `npm start` serves the build. Run `node --test tests/*.test.mjs` for the timer and task-sync regression tests.
 
-## Deployment
+## Windows desktop app
 
-This branch is intended for a Vercel preview. Production remains on `master`.
+From the repo root on Windows, run `npm run electron:dev` to open the desktop wrapper or `npm run electron:build` to create an installer in `dist/`. The wrapper opens the hosted app by default. To develop locally, set `$env:AURELION_APP_URL = 'http://localhost:3000'` in PowerShell before launching it.
