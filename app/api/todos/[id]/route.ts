@@ -1,3 +1,4 @@
+import { taskAccountChanged, taskRequestFailure } from "@/lib/task-request";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { addLocalDays, getCurrentUser, toLocalDateOnly } from "@/lib/dashboard";
@@ -23,6 +24,8 @@ type TodoUpdateData = {
 export async function PATCH(request: NextRequest, { params }: Params) {
   try {
     const user = await getCurrentUser();
+    const accountError = taskAccountChanged(request, user.id);
+    if (accountError) return accountError;
   const requestedTimeZone = request.headers.get(TIMEZONE_HEADER) ?? "UTC";
   const timeZone = isValidTimeZone(requestedTimeZone) ? requestedTimeZone : "UTC";
   const { id } = await params;
@@ -50,7 +53,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   };
   
   // Handle isDone changes
-  if (body.isDone !== undefined) {
+  if (body.isDone !== undefined && currentTodo?.isDone !== body.isDone) {
     updateData.isDone = body.isDone;
     updateData.completedAt = body.isDone ? new Date() : null;
     
@@ -127,13 +130,15 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   const todo = await prisma.todoItem.findFirst({ where: { id, userId: user.id } });
   return NextResponse.json({ todo: todo ?? null });
   } catch (error) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return taskRequestFailure(error);
   }
 }
 
-export async function DELETE(_request: NextRequest, { params }: Params) {
+export async function DELETE(request: NextRequest, { params }: Params) {
   try {
     const user = await getCurrentUser();
+    const accountError = taskAccountChanged(request, user.id);
+    if (accountError) return accountError;
   const { id } = await params;
 
   const deleteResult = await prisma.todoItem.deleteMany({ where: { id, userId: user.id } });
@@ -144,6 +149,6 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
 
   return NextResponse.json({ ok: true });
   } catch (error) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return taskRequestFailure(error);
   }
 }

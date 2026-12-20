@@ -1,6 +1,6 @@
 "use client";
 
-import { readLocalTodos } from "@/lib/local-todos";
+import { readLocalTodos } from "./local-todos";
 
 export type SharedTodoDifficulty = "EASY" | "MEDIUM" | "HARD" | "BOSS";
 
@@ -24,6 +24,7 @@ type Listener = (todos: SharedTodo[] | null) => void;
 
 let todoCache: SharedTodo[] | null = null;
 let cacheSource: CacheSource | null = null;
+let version = 0;
 let inFlightLoad: Promise<SharedTodo[]> | null = null;
 const listeners = new Set<Listener>();
 
@@ -100,6 +101,14 @@ export function setTodoCache(nextTodos: SharedTodo[], source: CacheSource = "rem
   return todoCache;
 }
 
+export function invalidateTodoCache() {
+  version++;
+  todoCache = null;
+  cacheSource = null;
+  inFlightLoad = null;
+  notifyListeners();
+}
+
 export function updateTodoCache(updater: (current: SharedTodo[]) => SharedTodo[], source: CacheSource = cacheSource ?? "remote") {
   const nextTodos = updater(todoCache ?? []);
   return setTodoCache(nextTodos, source);
@@ -118,6 +127,7 @@ export async function loadRemoteTodos(force = false) {
     return inFlightLoad;
   }
 
+  const requestVersion = version;
   const request = (async () => {
     const response = await fetch("/api/todos", { cache: "no-store" });
     if (!response.ok) {
@@ -143,7 +153,7 @@ export async function loadRemoteTodos(force = false) {
     };
 
     const nextTodos = payload.todos.map(normalizeTodo);
-    setTodoCache(nextTodos, "remote");
+    if (version === requestVersion) setTodoCache(nextTodos, "remote");
     return nextTodos;
   })();
 
