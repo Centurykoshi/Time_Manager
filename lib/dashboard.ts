@@ -3,6 +3,7 @@ import "server-only";
 import { headers } from "next/headers";
 import { Prisma } from "@/generated/prisma";
 import { prisma } from "./prisma";
+import { writeStudySession } from "./study-session-write";
 import { auth } from "./auth";
 import { getXpLevel, MAX_DAILY_XP } from "./xp";
 import { addDaysToDateKey, dateFromKey, getWeekdayInTimeZone, startOfWeekKeyInTimeZone, toDateKeyInTimeZone } from "./timezone";
@@ -356,6 +357,8 @@ export async function getDashboardSnapshot(timeZone = "UTC"): Promise<DashboardS
 
 export async function recordStudySession(input: {
   durationMinutes: number;
+  clientSessionId?: string;
+  expectedUserId?: string;
   startedAt?: Date;
   endedAt?: Date;
   subject?: string | null;
@@ -364,6 +367,7 @@ export async function recordStudySession(input: {
   timeZone?: string;
 }) {
   const user = await getCurrentUser();
+  if (input.expectedUserId && input.expectedUserId !== user.id) throw new Error("Session account changed");
   const startedAt = input.startedAt ?? new Date();
   const endedAt = input.endedAt ?? new Date();
   const durationMinutes = Math.max(1, Math.round(input.durationMinutes));
@@ -375,76 +379,9 @@ export async function recordStudySession(input: {
   const weekStart = dateFromKey(weekStartKey);
   const weekEnd = dateFromKey(weekEndKey);
 
-  const [session, todoTotals] = await Promise.all([
-    prisma.studySession.create({
-      data: {
-        userId: user.id,
-        startedAt,
-        endedAt,
-        durationMinutes,
-        subject: input.subject ?? null,
-        notes: input.notes ?? null,
-        source: input.source ?? "TIMER",
-      },
-    }),
-    prisma.todoItem.aggregate({
-      where: { userId: user.id },
-      _count: { _all: true },
-    }),
-  ]);
-
-  const todosPlanned = todoTotals._count._all ?? 0;
-  const todosCompleted = await prisma.todoItem.count({
-    where: { userId: user.id, isDone: true },
+  return writeStudySession(prisma, {
+    clientSessionId: input.clientSessionId, userId: user.id, startedAt, endedAt, durationMinutes,
+    subject: input.subject ?? null, notes: input.notes ?? null, source: input.source ?? "TIMER",
+    day, weekStart, weekEnd,
   });
-
-  await prisma.dailyStudySummary.upsert({
-    where: { userId_day: { userId: user.id, day } },
-    create: {
-      userId: user.id,
-      day,
-      studiedMinutes: durationMinutes,
-      focusSessions: 1,
-      todosCompleted,
-      todosPlanned,
-    },
-    update: {
-      studiedMinutes: { increment: durationMinutes },
-      focusSessions: { increment: 1 },
-      todosCompleted,
-      todosPlanned,
-    },
-  });
-
-  const existingWeek = await prisma.weeklyStudySummary.findUnique({
-    where: { userId_weekStart: { userId: user.id, weekStart } },
-    select: { studyDays: true },
-  });
-
-  const dayHasStudy = (await prisma.dailyStudySummary.findUnique({
-    where: { userId_day: { userId: user.id, day } },
-    select: { studiedMinutes: true, focusSessions: true },
-  })) ?? { studiedMinutes: 0, focusSessions: 0 };
-
-  await prisma.weeklyStudySummary.upsert({
-    where: { userId_weekStart: { userId: user.id, weekStart } },
-    create: {
-      userId: user.id,
-      weekStart,
-      weekEnd,
-      studiedMinutes: durationMinutes,
-      focusSessions: 1,
-      todosCompleted,
-      studyDays: dayHasStudy.studiedMinutes > 0 || dayHasStudy.focusSessions > 0 ? 1 : 0,
-    },
-    update: {
-      weekEnd,
-      studiedMinutes: { increment: durationMinutes },
-      focusSessions: { increment: 1 },
-      todosCompleted,
-      studyDays: existingWeek && existingWeek.studyDays > 0 ? existingWeek.studyDays : 1,
-    },
-  });
-
-  return session;
 }

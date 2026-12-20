@@ -7,13 +7,17 @@ import { Button } from "./ui/button";
 import { TimerCustomizer } from "./TimerCustomizer";
 import { useSfx } from "./SfxProvider";
 import { notifyTimerComplete } from "@/lib/notifications";
-import { getTimeZoneHeaders } from "@/lib/timezone";
+import { getBrowserTimeZone } from "@/lib/timezone";
+import { makePendingSession } from "@/lib/timer-outbox";
+import { useTimerOutbox } from "./useTimerOutbox";
 import { AlarmDock } from "./AlarmDock";
 import type { TimuWheelDirection } from "./TimuControls";
 
 type TimerStatus = "idle" | "running" | "paused" | "ended";
 
 type TimerSettingsResponse = {
+  userId?: string;
+  updatedAt?: string;
   animationIcon: string;
   soundType: string;
   soundUrl?: string;
@@ -52,7 +56,26 @@ function normalizeSoundUrl(url?: string | null) {
   return value.startsWith("/") ? value : `/${value}`;
 }
 
-export function TimerPanel() {
+export function TimerPanel({ userId }: { userId?: string }) {
+  const outbox = useTimerOutbox(userId);
+  const ownerRef = useRef(userId);
+  ownerRef.current = userId;
+  const runKeyRef = useRef<string | null>(null);
+
+  function rememberRun(deadline: number) {
+    if (!Number.isFinite(deadline)) return;
+    runKeyRef.current = "end-" + deadline;
+    const owner = ownerRef.current;
+    if (owner) try { window.localStorage.setItem("focusflow:last-run:" + owner, runKeyRef.current); } catch { /* Browser storage may be disabled. */ }
+  }
+
+  function restorePausedRun(updatedAt?: string) {
+    const owner = ownerRef.current;
+    if (owner) try { runKeyRef.current = window.localStorage.getItem("focusflow:last-run:" + owner); } catch { /* Use the persisted settings timestamp as fallback. */ }
+    // Older installations may not yet have a local run key.
+    if (!runKeyRef.current && updatedAt) runKeyRef.current = "paused-" + new Date(updatedAt).getTime();
+  }
+
   const { play } = useSfx();
   const [durationMin, setDurationMin] = useState<number>(25);
   const [remainingSec, setRemainingSec] = useState<number>(25 * 60);
@@ -119,11 +142,13 @@ export function TimerPanel() {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     const fetchSettings = async () => {
       try {
         const response = await fetch("/api/timer-settings");
         if (response.ok) {
           const data = (await response.json()) as TimerSettingsResponse;
+          if (cancelled || (data.userId && data.userId !== ownerRef.current)) return;
           setAnimationIcon(data.animationIcon);
           setSoundType(data.soundType);
           if (data.soundUrl) setSoundUrl(normalizeSoundUrl(data.soundUrl));
@@ -142,6 +167,8 @@ export function TimerPanel() {
           setActiveDurationSec(storedDurationSec);
 
           if (persistedStatus === "RUNNING") {
+            timerEndAtRef.current = storedEndsAt;
+            if (storedEndsAt) rememberRun(storedEndsAt);
             const remainingFromWallClock = storedEndsAt ? Math.max(0, Math.ceil((storedEndsAt - Date.now()) / 1000)) : storedRemainingSec;
             if (remainingFromWallClock <= 0) {
               await completeTimer(false, storedDurationSec, 0, true);
@@ -152,6 +179,7 @@ export function TimerPanel() {
               startTicking(storedDurationSec);
             }
           } else if (persistedStatus === "PAUSED") {
+            restorePausedRun(data.updatedAt);
             timerEndAtRef.current = null;
             setRemainingSec(storedRemainingSec);
             setStatus("paused");
@@ -167,6 +195,7 @@ export function TimerPanel() {
     };
 
     void fetchSettings();
+    return () => { cancelled = true; };
   }, []);
 
   const applyExternalTimerState = (next: TimerSettingsResponse) => {
@@ -179,7 +208,8 @@ export function TimerPanel() {
       const previousRemaining = previousStatus === "running" && timerEndAtRef.current
         ? Math.max(0, Math.ceil((timerEndAtRef.current - Date.now()) / 1000))
         : remainingSecRef.current;
-      recordExternalSession(activeDurationSec - previousRemaining);
+      const finishedAt = timerEndAtRef.current && previousRemaining === 0 ? timerEndAtRef.current : Date.now();
+      queueSession(activeDurationSec - previousRemaining, finishedAt);
     }
 
     setActiveDurationSec(duration);
@@ -189,6 +219,8 @@ export function TimerPanel() {
     timerEndAtRef.current = nextStatus === "running" && next.timerEndsAt ? new Date(next.timerEndsAt).getTime() : null;
 
     if (nextStatus === "running") {
+      if (timerEndAtRef.current) rememberRun(timerEndAtRef.current);
+      savedRunRef.current = false;
       if (previousStatus === "paused") resumeAudio();
       else if (previousStatus !== "running") playTimerAnimation();
       startTicking(duration);
@@ -299,15 +331,10 @@ export function TimerPanel() {
     const resolvedRemaining = overrideRemainingSec ?? remainingSec;
     const elapsedSeconds = Math.max(0, resolvedDuration - resolvedRemaining);
 
-    if (!savedRunRef.current && elapsedSeconds > 0) {
-      savedRunRef.current = true;
-      try {
-        await saveSession(elapsedSeconds);
-        // Send notification after session is saved
-        notifyTimerComplete(Math.round(elapsedSeconds / 60));
-      } catch {
-        savedRunRef.current = false;
-      }
+    if (elapsedSeconds > 0) {
+      const finishedAt = resolvedRemaining === 0 && timerEndAtRef.current ? timerEndAtRef.current : Date.now();
+      queueSession(elapsedSeconds, finishedAt);
+      if (showEnded) notifyTimerComplete(Math.max(1, Math.round(elapsedSeconds / 60)));
     }
 
     timerEndAtRef.current = null;
@@ -323,8 +350,6 @@ export function TimerPanel() {
       setRemainingSec(resolvedDuration);
     }
 
-    savedRunRef.current = false;
-
     if (shouldPersist) {
       await persistTimerState({
         timerStatus: "idle",
@@ -335,46 +360,17 @@ export function TimerPanel() {
     }
   }
 
-  const dispatchDashboardRefresh = () => {
-    window.dispatchEvent(new Event("dashboard:changed"));
-  };
-
-  const saveSession = async (elapsedSeconds: number) => {
-    const durationMinutes = Math.max(1, Math.round(elapsedSeconds / 60));
-    const endedAt = new Date();
-    const startedAt = new Date(endedAt.getTime() - elapsedSeconds * 1000);
-
-    const response = await fetch("/api/study-sessions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getTimeZoneHeaders(),
-      },
-      body: JSON.stringify({
-        durationMinutes,
-        startedAt: startedAt.toISOString(),
-        endedAt: endedAt.toISOString(),
-        source: "TIMER",
-      }),
-    });
-
-    if (!response.ok) {
-      throw new Error("Failed to save study session.");
-    }
-
-    dispatchDashboardRefresh();
-  };
-
-  const recordExternalSession = (elapsedSeconds: number) => {
+  function queueSession(elapsedSeconds: number, finishedAt = Date.now()) {
     if (savedRunRef.current || elapsedSeconds <= 0) return;
-
     savedRunRef.current = true;
-    void saveSession(elapsedSeconds)
-      .catch((error) => console.error("Failed to save externally stopped timer session:", error))
-      .finally(() => {
-        savedRunRef.current = false;
-      });
-  };
+    const owner = ownerRef.current;
+    if (!owner) return; // Guest timers run locally; do not credit a later account.
+    const id = runKeyRef.current ?? crypto.randomUUID();
+    runKeyRef.current = id;
+    // Stash the exact payload before sending or clearing any visible timer state.
+    // All retries use the same identifier, timezone, minutes and start/end timestamps.
+    void outbox.submit(makePendingSession(owner, id, elapsedSeconds, finishedAt, getBrowserTimeZone()));
+  }
 
   const applyDuration = (minutes: number) => {
     // Only apply duration changes when timer is idle
@@ -434,6 +430,7 @@ export function TimerPanel() {
       setActiveDurationSec(durationSec);
       setRemainingSec(durationSec);
       timerEndAtRef.current = Date.now() + durationSec * 1000;
+      rememberRun(timerEndAtRef.current);
       savedRunRef.current = false;
       void updateLatestMinutes(durationMin);
       playTimerAnimation();
@@ -447,6 +444,7 @@ export function TimerPanel() {
     } else {
       // resuming from pause
       timerEndAtRef.current = Date.now() + remainingSec * 1000;
+      rememberRun(timerEndAtRef.current);
       resumeAudio();
       broadcastTimerState({ timerStatus: "running", timerDurationSec: activeDurationSec, timerRemainingSec: remainingSec, timerEndsAt: new Date(timerEndAtRef.current).toISOString() });
       void persistTimerState({
@@ -482,47 +480,9 @@ export function TimerPanel() {
   const restart = async () => {
     cancelWheelSave();
     const resolvedRemaining = timerEndAtRef.current ? Math.max(0, Math.ceil((timerEndAtRef.current - Date.now()) / 1000)) : remainingSec;
-    const elapsedSeconds = activeDurationSec - resolvedRemaining;
-
-    // Reset UI/audio immediately for snappy restart, save elapsed session in background.
-    stopTick();
-    stopAudio();
-    timerEndAtRef.current = null;
-    setActiveDurationSec(durationSec);
-    setRemainingSec(durationSec);
-    setStatus("idle");
-    broadcastTimerState({ timerStatus: "idle", timerDurationSec: durationSec, timerRemainingSec: durationSec, timerEndsAt: null });
-    void persistTimerState({
-      timerStatus: "idle",
-      timerDurationSec: durationSec,
-      timerRemainingSec: durationSec,
-      timerEndsAt: null,
-    });
-
-    if (!savedRunRef.current && elapsedSeconds > 0) {
-      savedRunRef.current = true;
-      void saveSession(elapsedSeconds)
-        .catch(() => {
-          // Keep restart instant even if save fails.
-        })
-        .finally(() => {
-          savedRunRef.current = false;
-        });
-    } else {
-      savedRunRef.current = false;
-    }
-  };
-
-  const stop = async () => {
-    const resolvedRemaining = timerEndAtRef.current ? Math.max(0, Math.ceil((timerEndAtRef.current - Date.now()) / 1000)) : remainingSec;
-    const elapsedSeconds = activeDurationSec - resolvedRemaining;
-    if (!savedRunRef.current && elapsedSeconds > 0) {
-      savedRunRef.current = true;
-      try {
-        await saveSession(elapsedSeconds);
-      } catch {
-        savedRunRef.current = false;
-      }
+    // Resetting an already completed timer must not create another session.
+    if (status === "running" || status === "paused") {
+      queueSession(activeDurationSec - resolvedRemaining, resolvedRemaining === 0 && timerEndAtRef.current ? timerEndAtRef.current : Date.now());
     }
     stopTick();
     stopAudio();
@@ -530,13 +490,9 @@ export function TimerPanel() {
     setActiveDurationSec(durationSec);
     setRemainingSec(durationSec);
     setStatus("idle");
-    savedRunRef.current = false;
-    void persistTimerState({
-      timerStatus: "idle",
-      timerDurationSec: durationSec,
-      timerRemainingSec: durationSec,
-      timerEndsAt: null,
-    });
+    const idle = { timerStatus: "idle" as const, timerDurationSec: durationSec, timerRemainingSec: durationSec, timerEndsAt: null };
+    broadcastTimerState(idle);
+    void persistTimerState(idle);
   };
 
   useEffect(() => {
@@ -845,6 +801,14 @@ export function TimerPanel() {
         <div className="text-xs uppercase tracking-wider text-muted-foreground">Pomodoro timer</div>
         <h3 className="text-lg font-semibold">Focus session</h3>
       </div>
+
+      {outbox.items.length > 0 && (
+        <div role="status" aria-live="polite" className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-sm">
+          <span>{outbox.sending ? "Saving" : "Not synced:"} {outbox.items.reduce((sum, item) => sum + item.durationMinutes, 0)} focus min{outbox.sending ? "…" : ". Your session is kept for retry."}</span>
+          {!outbox.sending && <Button variant="outline" size="sm" onClick={() => void outbox.retry()}>Retry save</Button>}
+        </div>
+      )}
+      {!userId && <p className="mt-1 text-xs text-muted-foreground">Sign in to save completed sessions.</p>}
 
       <div className="flex flex-1 min-h-0 flex-col items-center justify-start gap-5 pt-8 text-center">
         <motion.div
