@@ -1,15 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { motion } from "framer-motion";
-import { CheckCircle2, Clock, CircleDot, Flame, Bell } from "lucide-react";
+import { Bell, Clock } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { TimerPanel } from "./components/TimerPanel";
 import { TodoPanel } from "./components/TodoPanel";
 import { Sidebar } from "./components/Sidebar";
-import { TodosPage } from "./components/TodosPage";
-import { GoalsPage } from "./components/GoalsPage";
-import { XpPage } from "./components/XpPage";
+import { DashboardStats } from "./components/DashboardStats";
 
 import { CommandSearch } from "./components/CommandSearch";
 import { SfxProvider, SfxToggleButton } from "./components/SfxProvider";
@@ -19,56 +18,32 @@ import { Button } from "./components/ui/button";
 import { SidebarProvider, SidebarInset, SidebarTrigger } from "./components/ui/sidebar";
 
 import { NotificationPermissionBanner } from "./components/NotificationPermissionBanner";
-import { authClient } from "@/lib/auth-client";
-import { getTimeZoneHeaders } from "@/lib/timezone";
-import { loadRemoteXp } from "@/lib/xp-cache";
-import { loadRemoteGoals } from "@/lib/goal-cache";
-import { loadRemoteTodos } from "@/lib/todo-cache";
-import type { DashboardSnapshot } from "@/lib/dashboard-types";
-import { AlarmWindow } from "./components/AlarmWindow";
+import { useDashboardIdentity, useDashboardSnapshot } from "./hooks/useDashboardStartup";
+
+// Code and remote data for secondary screens are needed only when opened.
+const TodosPage = dynamic(() => import("./components/TodosPage").then((m) => m.TodosPage), { loading: () => <PanelStatus label="Loading tasks…" /> });
+const GoalsPage = dynamic(() => import("./components/GoalsPage").then((m) => m.GoalsPage), { loading: () => <PanelStatus label="Loading goals…" /> });
+const XpPage = dynamic(() => import("./components/XpPage").then((m) => m.XpPage), { loading: () => <PanelStatus label="Loading experience…" /> });
+const AlarmWindow = dynamic(() => import("./components/AlarmWindow").then((m) => m.AlarmWindow), { loading: () => <OpeningShell /> });
 
 type SidebarPage = "main" | "todos" | "goals" | "xp";
 
-function startOfLocalDay(date: Date) {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+function PanelStatus({ label }: { label: string }) {
+  return <p role="status" className="py-8 text-sm text-muted-foreground">{label}</p>;
 }
 
-function formatTimeUntilStreakBreak(reference: Date, snapshot: DashboardSnapshot | null) {
-  if (!snapshot || snapshot.streakDays <= 0) return "0m";
-
-  const hasTodayActivity =
-    snapshot.todaySummary.studiedMinutes > 0 || snapshot.todaySummary.focusSessions > 0 || snapshot.todaySummary.todosCompleted > 0;
-
-  const breakAt = new Date(reference);
-  breakAt.setDate(breakAt.getDate() + (hasTodayActivity ? 1 : 0));
-  breakAt.setHours(23, 59, 59, 999);
-
-  const remainingMs = Math.max(0, breakAt.getTime() - reference.getTime());
-  const totalMinutes = Math.ceil(remainingMs / 60000);
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-
-  if (hours <= 0) {
-    return `${minutes}m`;
-  }
-
-  return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`;
-}
-
-function formatStudyTime(minutes: number) {
-  const safeMinutes = Math.max(0, Math.floor(minutes));
-  const hours = Math.floor(safeMinutes / 60);
-  const remainingMinutes = safeMinutes % 60;
-
-  if (hours <= 0) {
-    return `${safeMinutes} minute${safeMinutes === 1 ? "" : "s"}`;
-  }
-
-  if (remainingMinutes === 0) {
-    return `${hours} hour${hours === 1 ? "" : "s"}`;
-  }
-
-  return `${hours} hour${hours === 1 ? "" : "s"} ${remainingMinutes} minute${remainingMinutes === 1 ? "" : "s"}`;
+function OpeningShell() {
+  // Neutral static markup works for both the web dashboard and the small
+  // Electron alarm. Never mount either screen's effects until we know the URL.
+  return (
+    <main role="status" className="flex min-h-svh items-center justify-center p-3">
+      <div className="flex items-center gap-3 rounded-2xl border border-border/50 bg-card/80 px-4 py-3">
+        <Clock aria-hidden="true" className="size-5 shrink-0 text-primary motion-safe:animate-pulse" />
+        <div><p className="text-sm font-semibold text-foreground">FocusFlow</p>
+          <p className="text-xs text-muted-foreground">Opening workspace…</p></div>
+      </div>
+    </main>
+  );
 }
 
 export default function Home() {
@@ -85,7 +60,7 @@ function HomeContent() {
     getAlarmWindowMode,
     getServerAlarmWindowMode,
   );
-  if (isAlarmWindow === null) return null;
+  if (isAlarmWindow === null) return <OpeningShell />;
   return isAlarmWindow ? <AlarmWindow /> : <DashboardContent />;
 }
 
@@ -104,94 +79,16 @@ function getServerAlarmWindowMode() {
 
 function DashboardContent() {
   const { colorTheme } = useTheme();
-  const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
   const [currentPage, setCurrentPage] = useState<SidebarPage>("main");
-  const [session, setSession] = useState<any>(null);
-  const lastLocalDayRef = useRef(startOfLocalDay(new Date()).getTime());
-
-
-  useEffect(() => {
-    const fetchSession = async () => {
-      try {
-        const sessionData = await authClient.getSession();
-        // Only set session if there's an actual authenticated user
-        // (not the demo user)
-        if (sessionData?.data?.user?.id && !sessionData.data.user.email?.includes("focus.local")) {
-          setSession(sessionData.data);
-        } else if (new URLSearchParams(window.location.search).get("mini") === "1") {
-          window.location.replace("/login?redirect=%2F%3Fmini%3D1");
-        }
-      } catch (error) {
-        if (new URLSearchParams(window.location.search).get("mini") === "1") {
-          window.location.replace("/login?redirect=%2F%3Fmini%3D1");
-        }
-      }
-    };
-    fetchSession();
-  }, []);
+  const { session, sessionFailed, retrySession } = useDashboardIdentity();
+  const { snapshot, snapshotFailed, refreshSnapshot } = useDashboardSnapshot();
+  // undefined means not yet verified. A failed lookup must never become a guest.
+  const ownerId = session === null ? null : session?.user.id;
 
   const todoCount = snapshot?.todosSummary.total ?? 0;
   const goalCount = snapshot?.goalsSummary.total ?? 0;
   const xpLevel = snapshot?.xpSummary.level ?? null;
-  const todaysDoneCount = snapshot?.todaySummary.todosCompleted ?? 0;
-  const todaysOpenCount = Math.max(0, (snapshot?.todaySummary.todosPlanned ?? 0) - todaysDoneCount);
-  const todaysStudyMinutes = snapshot?.todaySummary.studiedMinutes ?? 0;
-  const todaysFocusSessions = snapshot?.todaySummary.focusSessions ?? 0;
   const showAtmosphere = colorTheme === "aurora" || colorTheme === "cosmic-tide";
-
-  useEffect(() => {
-    let active = true;
-
-    const load = async () => {
-      try {
-        const response = await fetch("/api/dashboard", {
-          headers: getTimeZoneHeaders(),
-        });
-        if (!response.ok) return;
-        const data = (await response.json()) as DashboardSnapshot;
-        if (active) setSnapshot(data);
-      } catch (error) {
-        console.error("Failed to load dashboard snapshot:", error);
-      }
-    };
-
-    const preloadData = async () => {
-      try {
-        // Preload XP, Goals, and Todos data in parallel so they're ready when clicked
-        await Promise.all([
-          loadRemoteXp(),
-          loadRemoteGoals(),
-          loadRemoteTodos(),
-        ]);
-      } catch (error) {
-        console.error("Failed to preload data:", error);
-      }
-    };
-
-    const refresh = () => {
-      void load();
-    };
-
-    void load();
-    void preloadData();
-    window.addEventListener("dashboard:changed", refresh);
-
-    const timer = window.setInterval(() => {
-      const current = new Date();
-
-      const currentDay = startOfLocalDay(current).getTime();
-      if (currentDay !== lastLocalDayRef.current) {
-        lastLocalDayRef.current = currentDay;
-        refresh();
-      }
-    }, 60_000);
-
-    return () => {
-      active = false;
-      window.removeEventListener("dashboard:changed", refresh);
-      window.clearInterval(timer);
-    };
-  }, []);
 
   return (
     <SidebarProvider defaultOpen>
@@ -201,12 +98,12 @@ function DashboardContent() {
         todoCount={todoCount}
         goalCount={goalCount}
         xpCount={xpLevel ?? undefined}
-        session={session}
+        session={session ?? undefined}
         snapshot={snapshot}
       />
       <SidebarInset className={showAtmosphere ? "bg-transparent" : undefined}>
         <motion.div
-          initial={{ opacity: 0 }}
+          initial={false}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.4 }}
           className="min-h-screen flex flex-col bg-transparent text-foreground"
@@ -233,7 +130,7 @@ function DashboardContent() {
               <Bell className="h-4 w-4" />
             </Button>
             <ThemeToggle />
-            {!session?.user && (
+            {session === null && (
               <div className="flex gap-2">
                 <Button variant="outline" asChild>
                   <Link href="/login">Sign In</Link>
@@ -249,16 +146,22 @@ function DashboardContent() {
 
         <main className="flex-1 overflow-auto px-6 py-8">
           <div className="mx-auto max-w-5xl">
+            {sessionFailed && (
+              <div role="status" className="mb-4 flex items-center gap-3 rounded-xl border p-3 text-sm">
+                <span>Couldn’t check your sign-in. Your saved tasks haven’t been changed.</span>
+                <Button size="sm" variant="outline" onClick={retrySession}>Try again</Button>
+              </div>
+            )}
             {currentPage === "main" && (
               <motion.div
                 key="main"
-                initial={{ opacity: 0, y: 20 }}
+                initial={false}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.3 }}
                 className="space-y-8"
               >
                 <motion.div
-                  initial={{ y: 10, opacity: 0 }}
+                  initial={false}
                   animate={{ y: 0, opacity: 1 }}
                   transition={{ duration: 0.3, delay: 0.1 }}
                   className="mb-8 space-y-3"
@@ -282,15 +185,20 @@ function DashboardContent() {
                   transition={{ duration: 0.3, delay: 0.2 }}
                   className="grid gap-5 lg:grid-cols-[1.15fr_1fr] lg:auto-rows-[34rem] lg:items-stretch"
                 >
-                  <TimerPanel />
-                  <TodoPanel />
+                  {ownerId === undefined ? (
+                    <section aria-label="Focus timer" className="rounded-2xl border p-6">
+                      <h2 className="text-lg font-semibold">Focus timer</h2>
+                      <p role="status" className="mt-2 text-sm text-muted-foreground">{sessionFailed ? "Waiting for sign-in check." : "Preparing your timer…"}</p>
+                    </section>
+                  ) : <TimerPanel key={ownerId ?? "guest"} userId={ownerId ?? undefined} />}
+                  <TodoPanel ownerId={ownerId} />
                 </motion.div>
               </motion.div>
             )}
 
             {currentPage === "todos" && (
               <div key="todos">
-                <TodosPage />
+                <TodosPage ownerId={ownerId} />
               </div>
             )}
 
@@ -304,70 +212,22 @@ function DashboardContent() {
               <div key="xp">
                 <XpPage />
               </div>
-            )}          </div>
+            )}
+          </div>
         </main>
 
-        <motion.footer
-          initial={{ y: 20, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          transition={{ duration: 0.3, delay: 0.3 }}
-          className="px-6 py-4 mt-auto bg-transparent"
-        >
-          <div className="mx-auto max-w-5xl">
-            <div className="grid gap-3 md:grid-cols-4">
-            {[
-              { label: "Tasks done today", value: todaysDoneCount, sub: `of ${snapshot?.todaySummary.todosPlanned ?? 0}`, Icon: CheckCircle2 },
-              { label: "Study time today", value: formatStudyTime(todaysStudyMinutes), sub: `${todaysFocusSessions} sessions`, Icon: Clock },
-              {
-                label: "Active goals",
-                value: goalCount,
-                sub: "Across all cadences",
-                Icon: CircleDot,
-              },
-              {
-                label: "Streak",
-                value: `${snapshot?.streakDays ?? 0}d`,
-                sub: <StreakCountdown snapshot={snapshot} />,
-                Icon: Flame,
-                compact: true,
-              },
-            ].map((item) => {
-              const Icon = item.Icon;
-              return (
-                <motion.div
-                  key={item.label}
-                  whileHover={{ scale: 1.02, y: -2 }}
-                    className={`rounded-2xl border border-border/30 bg-card/35 shadow-sm backdrop-blur-sm transition ${item.compact ? "p-3" : "p-4"}`}
-                >
-                  <div className={`flex items-start gap-2 ${item.compact ? "gap-1.5" : "gap-2"}`}>
-                    <Icon className={`${item.compact ? "h-3.5 w-3.5" : "h-4 w-4"} mt-0.5 text-primary opacity-70`} />
-                    <div className="flex-1 min-w-0">
-                      <div className={`${item.compact ? "text-[9px]" : "text-xs"} uppercase tracking-wider text-muted-foreground`}>{item.label}</div>
-                      <div className={`${item.compact ? "mt-0.5 text-sm" : "mt-1 text-xl"} font-semibold`}>{item.value}</div>
-                      <div className={`${item.compact ? "text-[8px]" : "text-xs"} text-muted-foreground`}>
-                        {typeof item.sub === "string" ? item.sub : item.sub}
-                      </div>
-                    </div>
-                  </div>
-                </motion.div>
-              );
-            })}
-            </div>
-          </div>
-        </motion.footer>
+        {!snapshot && session !== null ? (
+          <footer className="px-6 py-4" aria-live="polite">
+            {snapshotFailed && session ? (
+              <div className="flex items-center gap-3 text-sm text-muted-foreground">
+                Couldn’t load your stats.
+                <Button size="sm" variant="outline" onClick={refreshSnapshot}>Retry stats</Button>
+              </div>
+            ) : <span className="text-sm text-muted-foreground">{sessionFailed ? "Stats unavailable." : "Loading your stats…"}</span>}
+          </footer>
+        ) : <DashboardStats snapshot={snapshot} />}
         </motion.div>
       </SidebarInset>
     </SidebarProvider>
   );
-}
-
-function StreakCountdown({ snapshot }: { snapshot: DashboardSnapshot | null }) {
-  const [now, setNow] = useState(() => new Date());
-
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(new Date()), 60_000);
-    return () => window.clearInterval(id);
-  }, []);
-
-  return <>{`[${formatTimeUntilStreakBreak(now, snapshot)} left until it breaks]`}</>;
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { hasDefaultGoalGroups } from "./default-goal-groups";
 import { Goal, GoalGroup, groupOrder } from "@/app/components/goals";
 
 export type GoalRecord = Goal & { isArchived?: boolean };
@@ -63,9 +64,17 @@ export async function loadRemoteGoals(force = false) {
 
   const request = (async () => {
     const [groupsResponse, goalsResponse] = await Promise.all([fetch("/api/goal-groups"), fetch("/api/goals")]);
-    const groupsPayload = groupsResponse.ok ? (await groupsResponse.json()) as { groups: GoalGroup[] } : { groups: [] as GoalGroup[] };
-    const goalsPayload = goalsResponse.ok ? (await goalsResponse.json()) as { goals: GoalRecord[] } : { goals: [] as GoalRecord[] };
-    return setGoalCache({ groups: groupsPayload.groups ?? [], goals: goalsPayload.goals ?? [] });
+    if (!groupsResponse.ok || !goalsResponse.ok) {
+      throw new Error("Couldn't load goals. Please try again.");
+    }
+    let { groups } = (await groupsResponse.json()) as { groups: GoalGroup[] };
+    const { goals } = (await goalsResponse.json()) as { goals: GoalRecord[] };
+    if (!hasDefaultGoalGroups(groups)) {
+      const initialized = await fetch("/api/goal-groups/defaults", { method: "POST" });
+      if (!initialized.ok) throw new Error("Couldn't initialize goal groups. Please try again.");
+      ({ groups } = (await initialized.json()) as { groups: GoalGroup[] });
+    }
+    return setGoalCache({ groups, goals });
   })();
 
   inFlightLoad = request;

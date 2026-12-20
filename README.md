@@ -1,36 +1,38 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# FocusFlow / Time Manager 2.1
 
-## Getting Started
+FocusFlow combines a study timer, tasks, goals, and progress tracking in a single dashboard. This release is developed on `time-manager-v2.1` separately from `master`.
 
-First, run the development server:
+## How it works
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+- **Dashboard:** Start a focus session and check today’s study time, tasks, and progress.
+- **Tasks:** Add and organize tasks, then mark them complete as you work.
+- **Goals and XP:** Set milestones and see how completed work contributes to your progress.
+- **Windows app:** The Electron wrapper opens the web dashboard and offers a separate floating timer alarm.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## What changed in 2.1
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+- The dashboard shows a startup state immediately and waits to fetch secondary tabs until you open them.
+- Failed timer saves stay available to retry without crediting the same session twice.
+- Task edits can be retried after a connection failure without moving them into guest storage.
+- Dashboard task counts use database summaries, and default goal groups are initialized once.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Run `node --test tests/*.test.mjs` for the focused timer and task-sync regression tests.
 
-## Learn More
+## Run the web app locally
 
-To learn more about Next.js, take a look at the following resources:
+You’ll need Node.js 20.9+ and a PostgreSQL database. Use a local or disposable database, not production.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+1. Run `npm ci`.
+2. Add a `.env` with `DATABASE_URL`, `BETTER_AUTH_SECRET`, and `BETTER_AUTH_URL`. Use `http://localhost:3000` for the local auth URL. For Google sign-in, configure `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` for the same environment.
+3. Run `npx prisma migrate deploy` to apply the checked-in migrations to the database.
+4. Run `npm run dev` and open `http://localhost:3000`.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+`npm run lint` checks the source. `npm run build` builds the web app; `npm start` serves that build.
 
-## Deploy on Vercel
+## Run or package the Windows app
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+From the repo root on Windows, use `npm run electron:dev` to open the desktop wrapper, or `npm run electron:build` to create an NSIS installer in `dist/`. The wrapper uses the existing hosted website by default. For a local development session, set `$env:AURELION_APP_URL = 'http://localhost:3000'` in PowerShell before launching it; the wrapper can start the local web server.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Deployment
+
+This branch is intended for a Vercel preview. Production remains on `master`.

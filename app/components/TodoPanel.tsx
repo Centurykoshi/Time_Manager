@@ -8,9 +8,9 @@ import { Badge } from "./ui/badge";
 import { MoreVertical } from "lucide-react";
 import { useSfx } from "./SfxProvider";
 import { toast } from "sonner";
-import { readLocalTodos, writeLocalTodos } from "@/lib/local-todos";
-import { getTodoCache, getTodoCacheSource, loadRemoteTodos, setTodoCache, subscribeTodoCache, type SharedTodo } from "@/lib/todo-cache";
-import { getTimeZoneHeaders } from "@/lib/timezone";
+import type { SharedTodo } from "@/lib/todo-cache";
+import { newTask, useTaskSync } from "@/lib/use-task-sync";
+import { TaskSyncNotice } from "./TaskSyncNotice";
 
 type Difficulty = "EASY" | "MEDIUM" | "HARD" | "BOSS";
 
@@ -44,10 +44,6 @@ function formatTaskDate(createdAt: string, reference: Date) {
   return new Intl.DateTimeFormat("en", { month: "short", day: "numeric" }).format(taskDate);
 }
 
-function dispatchDashboardRefresh() {
-  window.dispatchEvent(new Event("dashboard:changed"));
-}
-
 function formatDifficultyLabel(difficulty: Difficulty) {
   return difficulty.charAt(0) + difficulty.slice(1).toLowerCase();
 }
@@ -58,44 +54,6 @@ function showTaskToast(message: string) {
       {message}
     </div>
   ));
-}
-
-function createLocalId() {
-  return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-function toLocalTodo(todo: Todo) {
-  return {
-    id: todo.id,
-    title: todo.text,
-    isDone: todo.done,
-    createdAt: todo.createdAt,
-    completedAt: todo.completedAt,
-    difficulty: todo.difficulty ?? "EASY",
-  };
-}
-
-function fromLocalTodo(todo: ReturnType<typeof readLocalTodos>[number]): Todo {
-  return {
-    id: todo.id,
-    text: todo.title,
-    done: todo.isDone,
-    createdAt: todo.createdAt,
-    completedAt: todo.completedAt,
-    difficulty: todo.difficulty ?? "EASY",
-  };
-}
-
-function toSharedTodo(todo: Todo): SharedTodo {
-  return {
-    id: todo.id,
-    serverId: todo.serverId,
-    title: todo.text,
-    isDone: todo.done,
-    createdAt: todo.createdAt,
-    completedAt: todo.completedAt,
-    difficulty: todo.difficulty ?? "EASY",
-  };
 }
 
 function fromSharedTodo(todo: SharedTodo): Todo {
@@ -110,47 +68,18 @@ function fromSharedTodo(todo: SharedTodo): Todo {
   };
 }
 
-export function TodoPanel() {
+export function TodoPanel({ ownerId }: { ownerId?: string | null }) {
+  const sync = useTaskSync(ownerId);
+  const todos = sync.todos.map(fromSharedTodo);
+  const loading = sync.status === "loading";
   const { play } = useSfx();
   const [now, setNow] = useState(() => new Date());
-  const [todos, setTodos] = useState<Todo[]>([]);
-  const [loading, setLoading] = useState(true);
-  // Only show the loading UI after 300ms — prevents flicker on fast loads
-  const [showLoading, setShowLoading] = useState(false);
-  const [storageMode, setStorageMode] = useState<"remote" | "local">("remote");
   const [text, setText] = useState("");
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [activeTodoId, setActiveTodoId] = useState<string | null>(null);
   const [menuPosition, setMenuPosition] = useState<{ top: number; left: number } | null>(null);
   const menuButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const listRef = useRef<HTMLDivElement | null>(null);
-  const todosRef = useRef<Todo[]>([]);
-
-  const getPersistedId = (todo: Todo) => todo.serverId ?? todo.id;
-
-  const syncTodos = (nextTodos: Todo[], source: "remote" | "local") => {
-    todosRef.current = nextTodos;
-    setTodos(nextTodos);
-    setStorageMode(source);
-    setTodoCache(nextTodos.map(toSharedTodo), source);
-  };
-
-  const updateTodos = (updater: (current: Todo[]) => Todo[], source: "remote" | "local" = storageMode) => {
-    const nextTodos = updater(todosRef.current);
-    syncTodos(nextTodos, source);
-    return nextTodos;
-  };
-
-  // Delay showing the loading skeleton so fast loads never cause a flicker
-  useEffect(() => {
-    if (!loading) {
-      setShowLoading(false);
-      return;
-    }
-    const timer = setTimeout(() => setShowLoading(true), 300);
-    return () => clearTimeout(timer);
-  }, [loading]);
-
   const openDifficultyMenu = (id: string) => {
     const trigger = menuButtonRefs.current[id];
     if (!trigger) return;
@@ -213,79 +142,6 @@ export function TodoPanel() {
     };
   }, [openMenuId]);
 
-  const loadLocalTodos = () => readLocalTodos().map(fromLocalTodo);
-
-  const saveLocalTodos = (nextTodos: Todo[]) => {
-    writeLocalTodos(nextTodos.map(toLocalTodo));
-  };
-
-  const applyTodos = (nextTodos: Todo[], source: "remote" | "local") => {
-    todosRef.current = nextTodos;
-    setTodos(nextTodos);
-    setStorageMode(source);
-    setLoading(false);
-  };
-
-  const writeTodos = (nextTodos: Todo[], source: "remote" | "local") => {
-    applyTodos(nextTodos, source);
-    setTodoCache(nextTodos.map(toSharedTodo), source);
-  };
-
-  const refreshRemoteTodos = async () => {
-    try {
-      await loadRemoteTodos(true);
-    } catch {
-      // Keep optimistic state if background refresh fails.
-    }
-  };
-
-  useEffect(() => {
-    let active = true;
-    const unsubscribe = subscribeTodoCache((nextTodos) => {
-      if (!active || !nextTodos) return;
-      applyTodos(nextTodos.map(fromSharedTodo), getTodoCacheSource() === "local" ? "local" : "remote");
-    });
-
-    const loadTodos = async () => {
-      try {
-        const cachedTodos = getTodoCache();
-        if (cachedTodos) {
-          if (active) {
-            applyTodos(cachedTodos.map(fromSharedTodo), getTodoCacheSource() === "local" ? "local" : "remote");
-          }
-          return;
-        }
-
-        setLoading(true);
-        const nextTodos = await loadRemoteTodos();
-        if (active) {
-          applyTodos(nextTodos.map(fromSharedTodo), "remote");
-        }
-      } catch (loadError) {
-        if (active) {
-          const nextTodos = loadLocalTodos();
-          writeTodos(nextTodos, "local");
-          if (loadError instanceof Error && (loadError as Error & { status?: number }).status !== 401) {
-            console.error("Failed to load todos:", loadError);
-          }
-        }
-      } finally {
-        if (active) setLoading(false);
-      }
-    };
-
-    void loadTodos();
-
-    return () => {
-      active = false;
-      unsubscribe();
-    };
-  }, []);
-
-  useEffect(() => {
-    todosRef.current = todos;
-  }, [todos]);
-
   useEffect(() => {
     if (!activeTodoId) return;
     if (!todos.some((todo) => todo.id === activeTodoId)) {
@@ -339,253 +195,27 @@ export function TodoPanel() {
   const panelTodos = [...visibleTodos, ...carryOverTodos];
   const doneCount = visibleTodos.filter((todo) => todo.done).length;
 
-  const add = async () => {
-    const trimmed = text.trim();
-    if (!trimmed) return;
-
-    // Optimistic: insert immediately with a temp ID so the UI responds instantly
-    const tempId = createLocalId();
-    const optimisticTodo: Todo = {
-      id: tempId,
-      text: trimmed,
-      done: false,
-      createdAt: new Date().toISOString(),
-      completedAt: null,
-      difficulty: "EASY",
-    };
-
-    updateTodos((current) => [optimisticTodo, ...current], storageMode);
-    setText("");
-
-    if (storageMode === "local") {
-      // In local mode, the temp ID is the real ID — just persist it
-      updateTodos((current) => {
-        const next = [optimisticTodo, ...current.filter((todo) => todo.id !== tempId)];
-        saveLocalTodos(next);
-        return next;
-      }, "local");
-      play("addTask");
-      showTaskToast(`Task added: ${trimmed}`);
-      return;
+  function add() {
+    const title = text.trim();
+    if (title && sync.mutate({ kind: "add", task: newTask(title) })) {
+      setText(""); play("addTask"); showTaskToast(`Task added: ${title}`);
     }
-
-    try {
-      const response = await fetch("/api/todos", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...getTimeZoneHeaders() },
-        body: JSON.stringify({ title: trimmed }),
-      });
-
-      if (!response.ok) throw new Error("Failed to add todo.");
-
-      const payload = (await response.json()) as {
-        todo: {
-          id: string;
-          title: string;
-          isDone: boolean;
-          createdAt: string;
-          completedAt: string | null;
-          difficulty?: Difficulty;
-        };
-      };
-
-      // Swap the temp ID for the real server ID
-      updateTodos((current) => {
-        const nextTodos = current.map((todo) =>
-          todo.id === tempId
-            ? {
-                id: todo.id,
-                serverId: payload.todo.id,
-                text: payload.todo.title,
-                done: payload.todo.isDone,
-                createdAt: payload.todo.createdAt,
-                completedAt: payload.todo.completedAt,
-                difficulty: payload.todo.difficulty ?? "EASY",
-              }
-            : todo,
-        );
-        return nextTodos;
-      }, "remote");
-
-      play("addTask");
-      showTaskToast(`Task added: ${payload.todo.title}`);
-
-      dispatchDashboardRefresh();
-      void refreshRemoteTodos();
-    } catch {
-      // API failed — fall back to local storage with the temp ID
-      setTodos((current) => {
-        saveLocalTodos(current);
-        setTodoCache(current.map(toSharedTodo), "local");
-        return current;
-      });
-      setStorageMode("local");
+  }
+  function toggle(id: string) {
+    const target = todos.find(t => t.id === id);
+    if (target && sync.mutate({ kind: "change", id, fields: { isDone: !target.done } }) && !target.done) {
+      play("taskComplete"); showTaskToast(`Task completed: ${target.text}`);
     }
-  };
-
-  const toggle = async (id: string) => {
-    const currentTodos = todosRef.current;
-    const target = currentTodos.find((todo) => todo.id === id);
-    if (!target) return;
-    const persistedId = getPersistedId(target);
-
-    const nextDone = !target.done;
-    const nextCompletedAt = nextDone ? new Date().toISOString() : null;
-
-    const optimisticTodos = currentTodos.map((todo) => (todo.id === id ? { ...todo, done: nextDone, completedAt: nextCompletedAt } : todo));
-    syncTodos(optimisticTodos, storageMode);
-
-    if (storageMode === "local") {
-      saveLocalTodos(optimisticTodos);
-      if (nextDone) {
-        play("taskComplete");
-        showTaskToast(`Task completed: ${target.text}`);
-      }
-      return;
-    }
-
-    try {
-      const response = await fetch(`/api/todos/${persistedId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json", ...getTimeZoneHeaders() },
-        body: JSON.stringify({ isDone: nextDone, difficulty: target.difficulty }),
-      });
-
-      if (!response.ok) throw new Error("Failed to update todo.");
-
-      const payload = (await response.json()) as {
-        todo: {
-          id: string;
-          title: string;
-          isDone: boolean;
-          createdAt: string;
-          completedAt: string | null;
-          difficulty?: Difficulty;
-          xpEarned: number;
-        };
-      };
-
-      const nextTodos = todosRef.current.map((todo) =>
-        todo.id === id
-          ? {
-              id: payload.todo.id,
-              serverId: payload.todo.id,
-              text: payload.todo.title,
-              done: payload.todo.isDone,
-              createdAt: payload.todo.createdAt,
-              completedAt: payload.todo.completedAt,
-              difficulty: payload.todo.difficulty ?? "EASY",
-            }
-          : todo,
-      );
-
-        syncTodos(nextTodos, "remote");
-
-      if (nextDone) {
-        play("taskComplete");
-        showTaskToast(`Task completed: ${target.text}`);
-      }
-
-      dispatchDashboardRefresh();
-      void refreshRemoteTodos();
-    } catch {
-      syncTodos(optimisticTodos, "local");
-      saveLocalTodos(optimisticTodos);
-    }
-  };
-
-  const updateDifficulty = async (id: string, difficulty: Difficulty) => {
+  }
+  function updateDifficulty(id: string, difficulty: Difficulty) {
     setOpenMenuId(null);
-    const currentTodos = todosRef.current;
-    const target = currentTodos.find((todo) => todo.id === id);
-    if (!target) return;
-    const persistedId = getPersistedId(target);
-
-    const optimisticTodos = currentTodos.map((todo) => (todo.id === id ? { ...todo, difficulty } : todo));
-    syncTodos(optimisticTodos, storageMode);
-
-    if (storageMode === "local") {
-      saveLocalTodos(optimisticTodos);
-      if (target.difficulty !== difficulty) {
-        play("changeDifficulty");
-        showTaskToast(`Task difficulty changed: ${target.text} (${formatDifficultyLabel(difficulty)})`);
-      }
-      return;
+    if (sync.mutate({ kind: "change", id, fields: { difficulty } })) {
+      play("changeDifficulty"); showTaskToast(`Difficulty: ${formatDifficultyLabel(difficulty)}`);
     }
-
-    try {
-      const response = await fetch(`/api/todos/${persistedId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json", ...getTimeZoneHeaders() },
-        body: JSON.stringify({ difficulty }),
-      });
-
-      if (!response.ok) throw new Error("Failed to update difficulty.");
-
-      const payload = (await response.json()) as {
-        todo: {
-          id: string;
-          title: string;
-          isDone: boolean;
-          createdAt: string;
-          completedAt: string | null;
-          difficulty?: Difficulty;
-        };
-      };
-
-      const nextTodos = todosRef.current.map((todo) =>
-        todo.id === id
-          ? {
-              id: payload.todo.id,
-              serverId: payload.todo.id,
-              text: payload.todo.title,
-              done: payload.todo.isDone,
-              createdAt: payload.todo.createdAt,
-              completedAt: payload.todo.completedAt,
-              difficulty: payload.todo.difficulty ?? "EASY",
-            }
-          : todo,
-      );
-
-      syncTodos(nextTodos, "remote");
-      if (target.difficulty !== difficulty) {
-        play("changeDifficulty");
-        showTaskToast(`Task difficulty changed: ${target.text} (${formatDifficultyLabel(difficulty)})`);
-      }
-      void refreshRemoteTodos();
-    } catch {
-      const revertedTodos = todosRef.current.map((todo) => (todo.id === id ? { ...todo, difficulty: target.difficulty } : todo));
-      syncTodos(revertedTodos, "remote");
-    }
-  };
-
-  const remove = async (id: string) => {
-    const previousTodos = todosRef.current;
-    const target = previousTodos.find((todo) => todo.id === id);
-    const persistedId = target ? getPersistedId(target) : id;
-    const nextTodos = previousTodos.filter((todo) => todo.id !== id);
-    syncTodos(nextTodos, storageMode);
-
-    if (storageMode === "local") {
-      saveLocalTodos(nextTodos);
-      if (target) {
-        showTaskToast(`Task removed: ${target.text}`);
-      }
-      return;
-    }
-
-    try {
-      const response = await fetch(`/api/todos/${persistedId}`, { method: "DELETE" });
-      if (!response.ok) throw new Error("Failed to delete todo.");
-      if (target) {
-        showTaskToast(`Task removed: ${target.text}`);
-      }
-      dispatchDashboardRefresh();
-      void refreshRemoteTodos();
-    } catch {
-      syncTodos(previousTodos, storageMode);
-    }
-  };
+  }
+  function remove(id: string) {
+    if (sync.mutate({ kind: "remove", id })) showTaskToast("Task removed");
+  }
 
   return (
     <motion.div
@@ -607,6 +237,7 @@ export function TodoPanel() {
       >
         <input
           value={text}
+          disabled={!sync.canEdit}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") add();
@@ -615,7 +246,7 @@ export function TodoPanel() {
           className="flex h-9 flex-1 rounded-lg border border-border/40 bg-secondary/20 px-3 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/50"
         />
         <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
-          <Button onClick={add} size="sm" className="px-4">
+          <Button disabled={!sync.canEdit} onClick={add} size="sm" className="px-4">
             Add
           </Button>
         </motion.div>
@@ -668,6 +299,7 @@ export function TodoPanel() {
                 </motion.div>
               </div>
               <input
+                aria-label={`Toggle ${t.text}`}
                 type="checkbox"
                 checked={t.done}
                 onChange={() => {
@@ -687,6 +319,7 @@ export function TodoPanel() {
               </Badge>
               <motion.div whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.95 }}>
                 <Button
+                  aria-label={`Delete ${t.text}`}
                   onClick={() => void remove(t.id)}
                   variant="ghost"
                   size="icon"
@@ -706,11 +339,7 @@ export function TodoPanel() {
         ) : null}
       </motion.div>
 
-      {storageMode === "local" ? (
-        <p className="mt-3 text-[11px] leading-4 text-muted-foreground/75">
-          Your data is saved temporarily in localStorage. Please log in for permanent data.
-        </p>
-      ) : null}
+      <TaskSyncNotice sync={sync} />
 
       {openMenuId && menuPosition
         ? createPortal(

@@ -3,6 +3,7 @@ import "server-only";
 import { headers } from "next/headers";
 import { Prisma } from "@/generated/prisma";
 import { prisma } from "./prisma";
+import { writeStudySession } from "./study-session-write";
 import { auth } from "./auth";
 import { getXpLevel, MAX_DAILY_XP } from "./xp";
 import { addDaysToDateKey, dateFromKey, getWeekdayInTimeZone, startOfWeekKeyInTimeZone, toDateKeyInTimeZone } from "./timezone";
@@ -117,30 +118,46 @@ export async function getDashboardSnapshot(timeZone = "UTC"): Promise<DashboardS
   const user = await getCurrentUser();
   const now = new Date();
   const todayKey = toDateKeyInTimeZone(now, timeZone);
+  // PostgreSQL's POSIX zone strings use the opposite sign from Intl fixed offsets.
+  const dbTimeZone = /^([+-])(\d\d)(?::?(\d\d))?$/.test(timeZone)
+    ? `UTC${timeZone[0] === "+" ? "-" : "+"}${timeZone.slice(1)}`
+    : timeZone;
   const weekStartKey = startOfWeekKeyInTimeZone(now, timeZone);
   const weekEndKey = addDaysToDateKey(weekStartKey, 6, timeZone);
   const lookbackStart = addLocalDays(toLocalDateOnly(now), -35);
   const lookaheadEnd = addLocalDays(toLocalDateOnly(now), 2);
 
   const [
-    todoTotal,
-    todoDone,
-    allTodos,
+    todoStats,
     studySessionTotals,
     allDailySummaries,
     goalTotal,
     xpRows,
   ] = await Promise.all([
-    prisma.todoItem.count({ where: { userId: user.id } }),
-    prisma.todoItem.count({ where: { userId: user.id, isDone: true } }),
-    prisma.todoItem.findMany({
-      where: { userId: user.id },
-      select: {
-        createdAt: true,
-        isDone: true,
-        difficulty: true,
-      },
-    }),
+    // Prisma's DateTime columns are UTC timestamp-without-time-zone. Match the
+    // browser's local calendar day, including DST gaps/folds, before grouping.
+    // At most four difficulty rows cross the DB boundary even for a large account.
+    prisma.$queryRaw<Array<{
+      difficulty: "EASY" | "MEDIUM" | "HARD" | "BOSS";
+      total: bigint;
+      done: bigint;
+      today_total: bigint;
+      today_done: bigint;
+    }>>(Prisma.sql`
+      SELECT difficulty, COUNT(*) AS total, COUNT(*) FILTER (WHERE "isDone") AS done,
+             COUNT(*) FILTER (WHERE is_today) AS today_total,
+             COUNT(*) FILTER (WHERE is_today AND "isDone") AS today_done
+      FROM (
+        SELECT difficulty, "isDone",
+          CASE
+            WHEN "createdAt" >= ${todayKey}::date - 1 AND "createdAt" < ${todayKey}::date + 2
+            THEN (("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${dbTimeZone})::date = ${todayKey}::date
+            ELSE false
+          END AS is_today
+        FROM "todo_items" WHERE "userId" = ${user.id}
+      ) tasks
+      GROUP BY difficulty
+    `),
     prisma.studySession.aggregate({
       where: { userId: user.id, durationMinutes: { gt: 0 } },
       _sum: { durationMinutes: true },
@@ -202,8 +219,11 @@ export async function getDashboardSnapshot(timeZone = "UTC"): Promise<DashboardS
     summaryByDay.set(key, current);
   }
 
-  const todosTodayTotal = allTodos.filter((todo) => toDateKeyInTimeZone(new Date(todo.createdAt), timeZone) === todayKey).length;
-  const todosTodayDone = allTodos.filter((todo) => todo.isDone && toDateKeyInTimeZone(new Date(todo.createdAt), timeZone) === todayKey).length;
+  const taskCounts = new Map(todoStats.map((row) => [row.difficulty, row]));
+  const todoTotal = todoStats.reduce((sum, row) => sum + Number(row.total), 0);
+  const todoDone = todoStats.reduce((sum, row) => sum + Number(row.done), 0);
+  const todosTodayTotal = todoStats.reduce((sum, row) => sum + Number(row.today_total), 0);
+  const todosTodayDone = todoStats.reduce((sum, row) => sum + Number(row.today_done), 0);
 
   const dailySeries = Array.from({ length: 7 }, (_, index) => {
     const key = addDaysToDateKey(weekStartKey, index, timeZone);
@@ -252,9 +272,9 @@ export async function getDashboardSnapshot(timeZone = "UTC"): Promise<DashboardS
   const xpLevel = getXpLevel(totalXp);
   const difficultyOrder = ["EASY", "MEDIUM", "HARD", "BOSS"] as const;
   const difficultyCounts = difficultyOrder.map((level) => {
-    const levelTodos = allTodos.filter((todo) => todo.difficulty === level);
-    const total = levelTodos.length;
-    const completed = levelTodos.filter((todo) => todo.isDone).length;
+    const row = taskCounts.get(level);
+    const total = Number(row?.total ?? 0);
+    const completed = Number(row?.done ?? 0);
     const completionRate = total > 0 ? Math.round((completed / total) * 100) : 0;
     const percentOfTotal = todoTotal > 0 ? Math.round((total / todoTotal) * 100) : 0;
     return { level, total, completed, completionRate, percentOfTotal };
@@ -337,6 +357,8 @@ export async function getDashboardSnapshot(timeZone = "UTC"): Promise<DashboardS
 
 export async function recordStudySession(input: {
   durationMinutes: number;
+  clientSessionId?: string;
+  expectedUserId?: string;
   startedAt?: Date;
   endedAt?: Date;
   subject?: string | null;
@@ -345,6 +367,7 @@ export async function recordStudySession(input: {
   timeZone?: string;
 }) {
   const user = await getCurrentUser();
+  if (input.expectedUserId && input.expectedUserId !== user.id) throw new Error("Session account changed");
   const startedAt = input.startedAt ?? new Date();
   const endedAt = input.endedAt ?? new Date();
   const durationMinutes = Math.max(1, Math.round(input.durationMinutes));
@@ -356,76 +379,9 @@ export async function recordStudySession(input: {
   const weekStart = dateFromKey(weekStartKey);
   const weekEnd = dateFromKey(weekEndKey);
 
-  const [session, todoTotals] = await Promise.all([
-    prisma.studySession.create({
-      data: {
-        userId: user.id,
-        startedAt,
-        endedAt,
-        durationMinutes,
-        subject: input.subject ?? null,
-        notes: input.notes ?? null,
-        source: input.source ?? "TIMER",
-      },
-    }),
-    prisma.todoItem.aggregate({
-      where: { userId: user.id },
-      _count: { _all: true },
-    }),
-  ]);
-
-  const todosPlanned = todoTotals._count._all ?? 0;
-  const todosCompleted = await prisma.todoItem.count({
-    where: { userId: user.id, isDone: true },
+  return writeStudySession(prisma, {
+    clientSessionId: input.clientSessionId, userId: user.id, startedAt, endedAt, durationMinutes,
+    subject: input.subject ?? null, notes: input.notes ?? null, source: input.source ?? "TIMER",
+    day, weekStart, weekEnd,
   });
-
-  await prisma.dailyStudySummary.upsert({
-    where: { userId_day: { userId: user.id, day } },
-    create: {
-      userId: user.id,
-      day,
-      studiedMinutes: durationMinutes,
-      focusSessions: 1,
-      todosCompleted,
-      todosPlanned,
-    },
-    update: {
-      studiedMinutes: { increment: durationMinutes },
-      focusSessions: { increment: 1 },
-      todosCompleted,
-      todosPlanned,
-    },
-  });
-
-  const existingWeek = await prisma.weeklyStudySummary.findUnique({
-    where: { userId_weekStart: { userId: user.id, weekStart } },
-    select: { studyDays: true },
-  });
-
-  const dayHasStudy = (await prisma.dailyStudySummary.findUnique({
-    where: { userId_day: { userId: user.id, day } },
-    select: { studiedMinutes: true, focusSessions: true },
-  })) ?? { studiedMinutes: 0, focusSessions: 0 };
-
-  await prisma.weeklyStudySummary.upsert({
-    where: { userId_weekStart: { userId: user.id, weekStart } },
-    create: {
-      userId: user.id,
-      weekStart,
-      weekEnd,
-      studiedMinutes: durationMinutes,
-      focusSessions: 1,
-      todosCompleted,
-      studyDays: dayHasStudy.studiedMinutes > 0 || dayHasStudy.focusSessions > 0 ? 1 : 0,
-    },
-    update: {
-      weekEnd,
-      studiedMinutes: { increment: durationMinutes },
-      focusSessions: { increment: 1 },
-      todosCompleted,
-      studyDays: existingWeek && existingWeek.studyDays > 0 ? existingWeek.studyDays : 1,
-    },
-  });
-
-  return session;
 }
