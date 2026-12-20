@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { Volume2, VolumeX } from "lucide-react";
 import { Button } from "./ui/button";
 
@@ -33,28 +33,33 @@ const SFX_VOLUMES: Record<SfxType, number> = {
 
 const SfxContext = createContext<SfxContextValue | null>(null);
 
+const preferenceEvent = "focusflow:sfx-changed";
+let memoryPreference = true; // Fallback for browsers that block storage.
+const defaultPreference = () => true;
+function readPreference() {
+  try { return window.localStorage.getItem(STORAGE_KEY) !== "0"; }
+  catch { return memoryPreference; }
+}
+function subscribePreference(listener: () => void) {
+  window.addEventListener(preferenceEvent, listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    window.removeEventListener(preferenceEvent, listener);
+    window.removeEventListener("storage", listener);
+  };
+}
+function setEnabled(value: boolean) {
+  memoryPreference = value;
+  try { window.localStorage.setItem(STORAGE_KEY, value ? "1" : "0"); }
+  catch { /* Keep the in-memory choice when storage is unavailable. */ }
+  window.dispatchEvent(new Event(preferenceEvent));
+}
+
 export function SfxProvider({ children }: { children: React.ReactNode }) {
-  const [enabled, setEnabled] = useState(() => {
-    if (typeof window === "undefined") return true;
-    try {
-      const stored = window.localStorage.getItem(STORAGE_KEY);
-      if (stored === "0") return false;
-      if (stored === "1") return true;
-    } catch {
-      // ignore storage failures
-    }
-    return true;
-  });
+  // Match static markup during hydration without overwriting a stored mute.
+  const enabled = useSyncExternalStore(subscribePreference, readPreference, defaultPreference);
   const audioRefs = useRef<Partial<Record<SfxType, HTMLAudioElement>>>({});
   const lastButtonAtRef = useRef(0);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, enabled ? "1" : "0");
-    } catch {
-      // ignore storage failures
-    }
-  }, [enabled]);
 
   const play = useCallback(
     (type: SfxType) => {
@@ -102,7 +107,7 @@ export function SfxProvider({ children }: { children: React.ReactNode }) {
     () => ({
       enabled,
       setEnabled,
-      toggleEnabled: () => setEnabled((prev) => !prev),
+      toggleEnabled: () => setEnabled(!readPreference()),
       play,
     }),
     [enabled, play],

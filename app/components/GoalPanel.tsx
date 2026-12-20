@@ -6,7 +6,8 @@ import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
 import { Input } from "./ui/input";
-import { getGoalCache, loadRemoteGoals, setGoalCache, subscribeGoalCache, type GoalRecord } from "@/lib/goal-cache";
+import { useDashboardResources } from "./DashboardResources";
+import type { GoalRecord } from "@/lib/goal-cache";
 
 type Goal = {
   id: string;
@@ -34,6 +35,7 @@ const cadenceLabel: Record<GoalRecord["cadence"], string> = {
 };
 
 export function GoalPanel() {
+  const { goals: resource, request } = useDashboardResources();
   const [goals, setGoals] = useState<GoalRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -50,8 +52,8 @@ export function GoalPanel() {
 
   const writeGoals = (nextGoals: GoalRecord[]) => {
     applyGoals(nextGoals);
-    const currentCache = getGoalCache();
-    setGoalCache({
+    const currentCache = resource.get();
+    resource.set({
       groups: currentCache?.groups ?? [],
       goals: nextGoals,
     });
@@ -59,7 +61,7 @@ export function GoalPanel() {
 
   useEffect(() => {
     let active = true;
-    const unsubscribe = subscribeGoalCache((nextData) => {
+    const unsubscribe = resource.subscribe((nextData) => {
       if (!active || !nextData) return;
       applyGoals(nextData.goals);
     });
@@ -68,13 +70,13 @@ export function GoalPanel() {
       try {
         setLoading(true);
         setError(null);
-        const cachedData = getGoalCache();
+        const cachedData = resource.get();
         if (cachedData) {
           if (active) applyGoals(cachedData.goals);
           return;
         }
 
-        const nextData = await loadRemoteGoals();
+        const nextData = await resource.load();
         if (active) applyGoals(nextData.goals);
       } catch (loadError) {
         if (active) setError(loadError instanceof Error ? loadError.message : "Failed to load goals.");
@@ -89,7 +91,7 @@ export function GoalPanel() {
       active = false;
       unsubscribe();
     };
-  }, []);
+  }, [resource]);
 
   const activeGoals = useMemo(() => goals.filter((goal) => !goal.isArchived), [goals]);
   const weeklyGoals = activeGoals.filter((goal) => goal.cadence === "WEEKLY");
@@ -106,7 +108,7 @@ export function GoalPanel() {
 
     try {
       setError(null);
-      const response = await fetch("/api/goals", {
+      const response = await request("/api/goals", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -139,7 +141,7 @@ export function GoalPanel() {
     setGoals((current) => current.map((goal) => (goal.id === id ? { ...goal, ...patch } : goal)));
 
     try {
-      const response = await fetch(`/api/goals/${id}`, {
+      const response = await request(`/api/goals/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
@@ -162,7 +164,7 @@ export function GoalPanel() {
     writeGoals(goals.filter((goal) => goal.id !== id));
 
     try {
-      const response = await fetch(`/api/goals/${id}`, { method: "DELETE" });
+      const response = await request(`/api/goals/${id}`, { method: "DELETE" });
       if (!response.ok) throw new Error("Failed to delete goal.");
     } catch {
       writeGoals(previous);

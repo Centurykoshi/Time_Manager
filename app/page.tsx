@@ -1,11 +1,13 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { motion } from "framer-motion";
-import { Bell, Clock } from "lucide-react";
+import { Bell } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { StartupArtCredit, StartupTimerFrame } from "./components/StartupTimerFrame";
 import { TimerPanel } from "./components/TimerPanel";
+import { DashboardResourcesProvider, RetainedTab } from "./components/DashboardResources";
 import { TodoPanel } from "./components/TodoPanel";
 import { Sidebar } from "./components/Sidebar";
 import { DashboardStats } from "./components/DashboardStats";
@@ -24,7 +26,6 @@ import { useDashboardIdentity, useDashboardSnapshot } from "./hooks/useDashboard
 const TodosPage = dynamic(() => import("./components/TodosPage").then((m) => m.TodosPage), { loading: () => <PanelStatus label="Loading tasks…" /> });
 const GoalsPage = dynamic(() => import("./components/GoalsPage").then((m) => m.GoalsPage), { loading: () => <PanelStatus label="Loading goals…" /> });
 const XpPage = dynamic(() => import("./components/XpPage").then((m) => m.XpPage), { loading: () => <PanelStatus label="Loading experience…" /> });
-const AlarmWindow = dynamic(() => import("./components/AlarmWindow").then((m) => m.AlarmWindow), { loading: () => <OpeningShell /> });
 
 type SidebarPage = "main" | "todos" | "goals" | "xp";
 
@@ -32,65 +33,29 @@ function PanelStatus({ label }: { label: string }) {
   return <p role="status" className="py-8 text-sm text-muted-foreground">{label}</p>;
 }
 
-function OpeningShell() {
-  // Neutral static markup works for both the web dashboard and the small
-  // Electron alarm. Never mount either screen's effects until we know the URL.
-  return (
-    <main role="status" className="flex min-h-svh items-center justify-center p-3">
-      <div className="flex items-center gap-3 rounded-2xl border border-border/50 bg-card/80 px-4 py-3">
-        <Clock aria-hidden="true" className="size-5 shrink-0 text-primary motion-safe:animate-pulse" />
-        <div><p className="text-sm font-semibold text-foreground">FocusFlow</p>
-          <p className="text-xs text-muted-foreground">Opening workspace…</p></div>
-      </div>
-    </main>
-  );
-}
-
 export default function Home() {
   return (
     <SfxProvider>
-      <HomeContent />
+      <DashboardContent />
     </SfxProvider>
   );
-}
-
-function HomeContent() {
-  const isAlarmWindow = useSyncExternalStore(
-    subscribeToSearch,
-    getAlarmWindowMode,
-    getServerAlarmWindowMode,
-  );
-  if (isAlarmWindow === null) return <OpeningShell />;
-  return isAlarmWindow ? <AlarmWindow /> : <DashboardContent />;
-}
-
-function subscribeToSearch(onChange: () => void) {
-  window.addEventListener("popstate", onChange);
-  return () => window.removeEventListener("popstate", onChange);
-}
-
-function getAlarmWindowMode() {
-  return new URLSearchParams(window.location.search).get("alarm") === "1";
-}
-
-function getServerAlarmWindowMode() {
-  return null;
 }
 
 function DashboardContent() {
   const { colorTheme } = useTheme();
   const [currentPage, setCurrentPage] = useState<SidebarPage>("main");
   const { session, sessionFailed, retrySession } = useDashboardIdentity();
-  const { snapshot, snapshotFailed, refreshSnapshot } = useDashboardSnapshot();
   // undefined means not yet verified. A failed lookup must never become a guest.
   const ownerId = session === null ? null : session?.user.id;
+  const { snapshot, snapshotFailed, refreshSnapshot } = useDashboardSnapshot(ownerId);
 
-  const todoCount = snapshot?.todosSummary.total ?? 0;
-  const goalCount = snapshot?.goalsSummary.total ?? 0;
+  const todoCount = snapshot?.todosSummary.total;
+  const goalCount = snapshot?.goalsSummary.total;
   const xpLevel = snapshot?.xpSummary.level ?? null;
   const showAtmosphere = colorTheme === "aurora" || colorTheme === "cosmic-tide";
 
   return (
+    <DashboardResourcesProvider ownerId={ownerId}>
     <SidebarProvider defaultOpen>
       <Sidebar 
         activePage={currentPage} 
@@ -122,7 +87,7 @@ function DashboardContent() {
             <SidebarTrigger className="md:hidden" />
             <div className="flex items-center gap-3 opacity-80 transition-opacity hover:opacity-100">
             <SfxToggleButton />
-            <CommandSearch onNavigate={setCurrentPage} />
+            <CommandSearch key={ownerId ?? "signed-out"} onNavigate={setCurrentPage} />
             <Button variant="ghost" size="icon" aria-label="Open timer controls" title="Timer" onClick={() => {
               if (window.aurelionDesktop?.openAlarm) window.aurelionDesktop.openAlarm();
               else window.dispatchEvent(new Event("alarm:open-controls"));
@@ -172,7 +137,7 @@ function DashboardContent() {
                 </motion.div>
 
                 <motion.div
-                  initial={{ y: 10, opacity: 0 }}
+                  initial={false}
                   animate={{ y: 0, opacity: 1 }}
                   transition={{ duration: 0.3, delay: 0.15 }}
                 >
@@ -180,39 +145,24 @@ function DashboardContent() {
                 </motion.div>
 
                 <motion.div
-                  initial={{ y: 20, opacity: 0 }}
+                  initial={false}
                   animate={{ y: 0, opacity: 1 }}
                   transition={{ duration: 0.3, delay: 0.2 }}
                   className="grid gap-5 lg:grid-cols-[1.15fr_1fr] lg:auto-rows-[34rem] lg:items-stretch"
                 >
-                  {ownerId === undefined ? (
-                    <section aria-label="Focus timer" className="rounded-2xl border p-6">
-                      <h2 className="text-lg font-semibold">Focus timer</h2>
-                      <p role="status" className="mt-2 text-sm text-muted-foreground">{sessionFailed ? "Waiting for sign-in check." : "Preparing your timer…"}</p>
-                    </section>
-                  ) : <TimerPanel key={ownerId ?? "guest"} userId={ownerId ?? undefined} />}
-                  <TodoPanel ownerId={ownerId} />
+                  <StartupTimerFrame pending={ownerId === undefined && !sessionFailed} failed={ownerId === undefined && sessionFailed}>
+                    {ownerId !== undefined && <TimerPanel key={ownerId ?? "guest"} userId={ownerId ?? undefined} />}
+                  </StartupTimerFrame>
+                  <TodoPanel />
                 </motion.div>
               </motion.div>
             )}
 
-            {currentPage === "todos" && (
-              <div key="todos">
-                <TodosPage ownerId={ownerId} />
-              </div>
-            )}
-
-            {currentPage === "goals" && (
-              <div key="goals">
-                <GoalsPage />
-              </div>
-            )}
-
-            {currentPage === "xp" && (
-              <div key="xp">
-                <XpPage />
-              </div>
-            )}
+            <div key={ownerId === undefined ? "pending" : ownerId === null ? "guest" : "user:" + ownerId}>
+              <RetainedTab active={currentPage === "todos"}><TodosPage /></RetainedTab>
+              <RetainedTab active={currentPage === "goals"}>{ownerId ? <GoalsPage /> : <PanelStatus label={ownerId === null ? "Sign in to view your goals." : "Checking sign-in…"} />}</RetainedTab>
+              <RetainedTab active={currentPage === "xp"}>{ownerId ? <XpPage dashboardXp={snapshot?.xpSummary} onRefreshLevel={refreshSnapshot} /> : <PanelStatus label={ownerId === null ? "Sign in to view your experience." : "Checking sign-in…"} />}</RetainedTab>
+            </div>
           </div>
         </main>
 
@@ -226,8 +176,10 @@ function DashboardContent() {
             ) : <span className="text-sm text-muted-foreground">{sessionFailed ? "Stats unavailable." : "Loading your stats…"}</span>}
           </footer>
         ) : <DashboardStats snapshot={snapshot} />}
+        <div className="px-6 pb-3 empty:hidden"><StartupArtCredit /></div>
         </motion.div>
       </SidebarInset>
     </SidebarProvider>
+    </DashboardResourcesProvider>
   );
 }

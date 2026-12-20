@@ -1,3 +1,4 @@
+import { accountChanged } from "@/lib/account-request";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/dashboard";
@@ -21,9 +22,11 @@ function toGoalXp(slug: string, fallback = 10) {
   return 8 + Math.abs(hash % 13);
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const user = await getCurrentUser();
+    const mismatch = accountChanged(request, user.id);
+    if (mismatch) return mismatch;
     const tags = await prisma.todoTag.findMany({
       where: { userId: user.id },
       orderBy: [{ isBuiltin: "desc" }, { createdAt: "asc" }],
@@ -38,6 +41,8 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   try {
     const user = await getCurrentUser();
+    const mismatch = accountChanged(request, user.id);
+    if (mismatch) return mismatch;
     const body = (await request.json()) as {
       name?: string;
       goalXp?: number;

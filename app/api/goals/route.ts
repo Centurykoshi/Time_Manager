@@ -1,12 +1,15 @@
+import { accountChanged } from "@/lib/account-request";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/dashboard";
 
 import { goalRouteError } from "@/lib/goal-route-error";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const user = await getCurrentUser();
+    const mismatch = accountChanged(request, user.id);
+    if (mismatch) return mismatch;
     const goals = await prisma.goal.findMany({
       where: { userId: user.id, isArchived: false },
       include: { goalGroup: true, goalTag: true },
@@ -22,6 +25,8 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   try {
     const user = await getCurrentUser();
+    const mismatch = accountChanged(request, user.id);
+    if (mismatch) return mismatch;
     const body = (await request.json()) as {
       title?: string;
       description?: string | null;

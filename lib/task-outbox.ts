@@ -50,8 +50,8 @@ export function enqueue(storage: Storage, owner: string, action: TaskAction): Ta
 
 export function requestFor(action: TaskAction) {
   if (action.kind === "add") {
-    const { id, title, createdAt, difficulty } = action.task;
-    return { path: "/api/todos", method: "POST", body: JSON.stringify({ id, title, createdAt, difficulty }) };
+    const { id, title, createdAt, difficulty, description, estimatedMinutes } = action.task;
+    return { path: "/api/todos", method: "POST", body: JSON.stringify({ id, title, createdAt, difficulty, description, estimatedMinutes }) };
   }
   return { path: "/api/todos/" + encodeURIComponent(action.id),
     method: action.kind === "change" ? "PATCH" : "DELETE",

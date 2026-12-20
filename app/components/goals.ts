@@ -54,6 +54,10 @@ export const groupLabels: Record<GoalCadence, string> = {
   ALL_TIME: "All Time Goals",
 };
 
+export const goalPeriodLabels: Record<GoalCadence, string> = {
+  WEEKLY: "Weekly", MONTHLY: "Monthly", YEARLY: "Yearly", ALL_TIME: "No deadline",
+};
+
 export const goalTemplates: Record<GoalCadence, GoalTemplate[]> = {
   WEEKLY: [
     { title: "Study sessions", description: "Hit a steady weekly study rhythm.", targetValue: 10, unit: "sessions" },
@@ -77,7 +81,7 @@ export const goalTemplates: Record<GoalCadence, GoalTemplate[]> = {
   ],
 };
 
-const cadenceWindowDays: Record<GoalCadence, number> = {
+export const cadenceWindowDays: Record<GoalCadence, number> = {
   WEEKLY: 7,
   MONTHLY: 30,
   YEARLY: 365,
@@ -91,7 +95,7 @@ export function getGoalProgress(goal: Goal) {
 }
 
 export function getGoalPace(goal: Goal, now = new Date()) {
-  if (!goal.createdAt) return null;
+  if (!goal.createdAt || goal.cadence === "ALL_TIME") return null;
 
   const createdAtMs = new Date(goal.createdAt).getTime();
   if (!Number.isFinite(createdAtMs)) return null;

@@ -11,6 +11,7 @@ import { getBrowserTimeZone } from "@/lib/timezone";
 import { makePendingSession } from "@/lib/timer-outbox";
 import { useTimerOutbox } from "./useTimerOutbox";
 import { AlarmDock } from "./AlarmDock";
+import { FocusOrbit } from "./FocusOrbit";
 import type { TimuWheelDirection } from "./TimuControls";
 
 type TimerStatus = "idle" | "running" | "paused" | "ended";
@@ -58,6 +59,7 @@ function normalizeSoundUrl(url?: string | null) {
 
 export function TimerPanel({ userId }: { userId?: string }) {
   const outbox = useTimerOutbox(userId);
+  const completionOriginRef = useRef<string | null>(null);
   const ownerRef = useRef(userId);
   ownerRef.current = userId;
   const runKeyRef = useRef<string | null>(null);
@@ -238,7 +240,13 @@ export function TimerPanel({ userId }: { userId?: string }) {
       if (next) applyExternalTimerState(next);
     };
     const channel = new BroadcastChannel("aurelion-timer");
-    channel.onmessage = (event) => applyExternalTimerState(event.data as TimerSettingsResponse);
+    channel.onmessage = (event) => {
+      const next = event.data as TimerSettingsResponse & { completionOrigin?: string };
+      // Keep this panel's completed display when its own persisted idle
+      // acknowledgement comes back. Other panels still receive and apply it.
+      if (next.completionOrigin && next.completionOrigin === completionOriginRef.current) return;
+      applyExternalTimerState(next);
+    };
     window.addEventListener("timer:changed", onTimerChanged);
     return () => {
       window.removeEventListener("timer:changed", onTimerChanged);
@@ -284,7 +292,10 @@ export function TimerPanel({ userId }: { userId?: string }) {
     timerDurationSec?: number;
     timerRemainingSec?: number;
     timerEndsAt?: string | null;
-  }) => {
+  }, preserveLocalCompletion = false) => {
+    const completionOrigin = preserveLocalCompletion
+      ? completionOriginRef.current ?? (completionOriginRef.current = crypto.randomUUID())
+      : null;
     try {
       const response = await fetch("/api/timer-settings", {
         method: "PATCH",
@@ -293,7 +304,8 @@ export function TimerPanel({ userId }: { userId?: string }) {
       });
       if (response.ok) {
         const channel = new BroadcastChannel("aurelion-timer");
-        channel.postMessage(await response.json());
+        const settings = await response.json();
+        channel.postMessage(completionOrigin ? { ...settings, completionOrigin } : settings);
         channel.close();
       }
     } catch (error) {
@@ -356,7 +368,7 @@ export function TimerPanel({ userId }: { userId?: string }) {
         timerDurationSec: resolvedDuration,
         timerRemainingSec: resolvedDuration,
         timerEndsAt: null,
-      });
+      }, showEnded);
     }
   }
 
@@ -865,7 +877,7 @@ export function TimerPanel({ userId }: { userId?: string }) {
           width="160"
           height="160"
           viewBox="0 0 200 200"
-          className={`mb-6 ${status === "idle" ? "cursor-grab active:cursor-grabbing" : ""}`}
+          className={`mb-6 motion-reduce:!transform-none motion-reduce:!opacity-100 ${status === "idle" ? "cursor-grab active:cursor-grabbing" : ""}`}
           onContextMenu={handleContextMenu}
           onWheel={handleWheel}
           onMouseLeave={handleMouseUp}
@@ -883,9 +895,10 @@ export function TimerPanel({ userId }: { userId?: string }) {
             strokeDashoffset={dashOffset}
             strokeLinecap="round"
             transform="rotate(-90 100 100)"
-            className={`stroke-primary transition-all ${isDragging ? "stroke-primary/80" : ""}`}
+            className={`stroke-primary transition-all motion-reduce:!transition-none ${isDragging ? "stroke-primary/80" : ""}`}
             style={{ transition: isDragging ? "none" : "stroke-dashoffset 200ms linear" }}
           />
+          <FocusOrbit status={status} remainingSec={remainingSec} durationSec={status === "idle" ? durationSec : activeDurationSec} />
           <text x="100" y="95" textAnchor="middle" dominantBaseline="middle" className="text-3xl font-semibold fill-foreground pointer-events-none">
             {fmt(remainingSec)}
           </text>

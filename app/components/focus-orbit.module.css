@@ -1,0 +1,44 @@
+.orbit {
+  color: var(--primary);
+  pointer-events: none;
+}
+
+.guide { opacity: .24; }
+.trace { opacity: .74; }
+
+.orbit[data-focus-orbit="running"] .trace {
+  transition: stroke-dashoffset 360ms linear;
+}
+
+.star {
+  opacity: .15;
+  transform: scale(.56);
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: opacity 240ms ease-out, transform 330ms cubic-bezier(.2,.7,.25,1);
+}
+
+.star[data-star="preview"] { opacity: .46; transform: scale(.74); }
+.star[data-star="lit"] { opacity: .94; transform: scale(1); }
+
+.orbit[data-focus-orbit="paused"] .trace,
+.orbit[data-focus-orbit="paused"] .star {
+  transition: none;
+}
+
+.resolve {
+  animation: resolve 480ms cubic-bezier(.2,.65,.3,1) both;
+}
+
+@keyframes resolve {
+  from { opacity: .18; transform: scale(.73); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orbit .star,
+  .orbit[data-focus-orbit="running"] .trace {
+    transition: none;
+  }
+  .resolve { animation: none; }
+}

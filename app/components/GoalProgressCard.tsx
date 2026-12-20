@@ -1,92 +1,124 @@
 "use client";
 
-import { motion } from "framer-motion";
-import { ArrowRight, Trash2 } from "lucide-react";
-import { Button } from "./ui/button";
-import { Badge } from "./ui/badge";
-import { Goal, formatGoalTagLabel, getGoalPace, getGoalPaceLabel, getGoalProgress } from "./goals";
+import { useState, type FormEvent } from "react";
+import { Check, Plus, SlidersHorizontal } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { getGoalCheckInXp } from "@/lib/xp";
+import type { GoalRecord } from "@/lib/goal-cache";
+import { cadenceWindowDays, getGoalPace, getGoalPaceLabel, getGoalProgress, goalPeriodLabels } from "./goals";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
 
-type GoalProgressCardProps = {
-  goal: Goal;
+function singular(unit: string) {
+  if (/ies$/i.test(unit)) return unit.slice(0, -3) + "y";
+  if (/(ches|shes|sses|xes|zzes)$/i.test(unit)) return unit.slice(0, -2);
+  return /[^s]s$/i.test(unit) ? unit.slice(0, -1) : unit;
+}
+
+export function GoalProgressCard({ goal, onDelete, onUpdateProgress }: {
+  goal: GoalRecord;
   onDelete: (id: string) => Promise<void>;
-  onUpdateProgress: (id: string, newValue: number) => Promise<void>;
-};
-
-export function GoalProgressCard({ goal, onDelete, onUpdateProgress }: GoalProgressCardProps) {
+  onUpdateProgress: (goal: GoalRecord, value: number, undoEntryId?: string) => Promise<{ value: number; progressEntryId?: string }>;
+}) {
+  const [showOptions, setShowOptions] = useState(false);
+  const [adjusted, setAdjusted] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [undo, setUndo] = useState<{ before: number; after: number; entryId: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const [error, setError] = useState("");
   const progress = getGoalProgress(goal);
   const pace = getGoalPace(goal);
-  const paceLabel = getGoalPaceLabel(goal);
-  const behindPace = pace?.status === "behind";
-  const isCompleted = progress >= 100;
-  const expectedWidth = pace ? `${Math.max(0, Math.min(100, pace.expectedProgress))}%` : "0%";
-  const xpPerCheckIn = getGoalCheckInXp(goal.targetValue, goal.cadence, goal.goalTag?.goalXp);
-  const statusLabel = isCompleted ? "Completed" : behindPace ? "Behind" : pace?.status === "ahead" ? "Ahead" : "On track";
-  const statusClassName = isCompleted
-    ? "border-primary/35 bg-primary/10 text-primary"
-    : behindPace
-      ? "border-destructive/35 bg-destructive/10 text-destructive"
-      : pace?.status === "ahead"
-        ? "border-secondary bg-secondary text-secondary-foreground"
-        : "border-border/60 bg-muted/40 text-muted-foreground";
+  const completed = goal.currentValue >= goal.targetValue;
+  const deadline = goal.createdAt && goal.cadence !== "ALL_TIME"
+    ? new Date(new Date(goal.createdAt).getTime() + cadenceWindowDays[goal.cadence] * 86_400_000)
+    : null;
+  const valueLabel = `${goal.currentValue} of ${goal.targetValue} ${goal.unit}`;
+
+  async function saveProgress(value: number, undoEntryId?: string) {
+    if (saving || value === goal.currentValue) return;
+    setSaving(true);
+    setError("");
+    try {
+      const saved = await onUpdateProgress(goal, value, undoEntryId);
+      setUndo(saved.progressEntryId ? { before: goal.currentValue, after: saved.value, entryId: saved.progressEntryId } : null);
+      setFeedback(undoEntryId ? "Progress restored." : "Progress saved. See Experience for XP.");
+      setShowOptions(false);
+    } catch (err) {
+      setFeedback("");
+      setError(err instanceof Error ? err.message : "Couldn’t save progress.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function saveCustom(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!adjusted.trim()) return;
+    const amount = Number(adjusted);
+    if (!Number.isInteger(amount) || amount < 0 || amount > goal.targetValue) return;
+    void saveProgress(amount);
+  }
+
+  async function remove() {
+    if (saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      await onDelete(goal.id);
+    } catch {
+      setError("Couldn’t delete the goal. Try again.");
+      setSaving(false);
+    }
+  }
 
   return (
-    <motion.div
-      layout
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      className={cn(
-        "rounded-2xl border p-4 transition-colors",
-        isCompleted
-          ? "border-primary/35 bg-primary/8"
-          : behindPace
-            ? "border-destructive/35 bg-destructive/5"
-            : "border-border/60 bg-card/85",
-      )}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <div className="text-xs uppercase tracking-[0.16em] text-muted-foreground">{goal.goalGroup?.type ?? goal.cadence}</div>
-          <div className="mt-2 flex items-center gap-2">
-            <p className="text-base font-semibold">{goal.title}</p>
-            {goal.goalTag ? <Badge variant="outline" className="text-[10px] uppercase tracking-[0.12em]">{formatGoalTagLabel(goal.goalTag)}</Badge> : null}
-            <Badge variant="outline" className={statusClassName}>{statusLabel}</Badge>
-            <Badge variant="secondary" className="gap-1">
-              +{xpPerCheckIn} XP
-              <ArrowRight className="h-3 w-3" />
-              / check-in
-            </Badge>
-          </div>
-          {goal.description ? <p className="mt-1 text-sm text-muted-foreground">{goal.description}</p> : null}
-          <p className="mt-2 text-xs text-muted-foreground">Every progress log creates a completed todo entry and feeds XP into the dashboard.</p>
-          <p className="mt-2 text-xs text-muted-foreground">
-            {goal.currentValue} of {goal.targetValue} {goal.unit}
+    <article className={cn("min-w-0 space-y-3 rounded-2xl border border-border/60 bg-card/85 p-4", completed && "border-primary/30 bg-primary/5")}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="break-words font-semibold">{goal.title}</h3>
+          <p className="text-xs text-muted-foreground">
+            {deadline ? `${goalPeriodLabels[goal.cadence]} · target by ${new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" }).format(deadline)}` : goalPeriodLabels[goal.cadence]}
           </p>
         </div>
-        <button onClick={() => void onDelete(goal.id)} className="shrink-0 rounded-md p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" aria-label="Delete goal">
-          <Trash2 className="h-4 w-4" />
-        </button>
+        {completed && <span className="inline-flex items-center gap-1 rounded-full border border-primary/25 px-2 py-1 text-xs font-medium text-primary"><Check className="size-3" /> Complete</span>}
       </div>
-
-      <div className="mt-4 space-y-2">
-        <div className="flex items-center justify-between text-xs text-muted-foreground">
-          <span>{paceLabel}</span>
-          <span>{progress}% complete</span>
+      {goal.description && <p className="break-words text-sm text-muted-foreground">{goal.description}</p>}
+      <div className="space-y-1.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-1 text-sm">
+          <p className="font-medium">{valueLabel}</p>
+          {!completed && pace && <span className="text-xs text-muted-foreground">{getGoalPaceLabel(goal)}</span>}
         </div>
-        <div className="relative h-2 overflow-hidden rounded-full bg-muted">
-          <div className="h-full rounded-full bg-primary" style={{ width: `${progress}%` }} />
-          {pace ? <div className="absolute top-0 h-full w-px bg-primary/90" style={{ left: expectedWidth }} /> : null}
+        <div className="h-2 overflow-hidden rounded-full bg-secondary/75" role="progressbar" aria-label={goal.title} aria-valuenow={progress} aria-valuetext={valueLabel}>
+          <div className="h-full rounded-full bg-primary motion-safe:transition-[width]" style={{ width: `${progress}%` }} />
         </div>
-        {pace ? <p className="text-xs text-muted-foreground">Expected pace: {Math.round(pace.expectedProgress)}% by now</p> : null}
       </div>
-
-      <div className="mt-4 flex gap-2">
-        <Button size="sm" variant="outline" onClick={() => void onUpdateProgress(goal.id, Math.max(0, goal.currentValue - 1))}>-1</Button>
-        <Button size="sm" variant="outline" onClick={() => void onUpdateProgress(goal.id, Math.min(goal.currentValue + 1, goal.targetValue))}>+1</Button>
-        <Button size="sm" variant="outline" onClick={() => void onUpdateProgress(goal.id, Math.min(goal.currentValue + 5, goal.targetValue))}>Log 5</Button>
-        <Button size="sm" variant="outline" onClick={() => void onUpdateProgress(goal.id, Math.min(goal.currentValue + 10, goal.targetValue))}>Log 10</Button>
+      <div className="flex flex-wrap items-center gap-2">
+        {!completed && <Button size="sm" onClick={() => void saveProgress(Math.min(goal.currentValue + 1, goal.targetValue))} disabled={saving}><Plus className="size-4" aria-hidden="true" /> Log 1 {singular(goal.unit)}</Button>}
+        <Button size="sm" variant="ghost" aria-expanded={showOptions} onClick={() => { setShowOptions(!showOptions); setConfirmDelete(false); setAdjusted(String(goal.currentValue)); }} disabled={saving}><SlidersHorizontal className="size-4" aria-hidden="true" /> Adjust</Button>
+        {undo && undo.after === goal.currentValue && <Button size="sm" variant="outline" onClick={() => void saveProgress(undo.before, undo.entryId)} disabled={saving}>Undo</Button>}
       </div>
-    </motion.div>
+      {showOptions && (
+        <div className="space-y-3 rounded-xl border border-border/60 p-3">
+          <form onSubmit={saveCustom} className="space-y-1">
+            <label className="text-sm font-medium" htmlFor={`goal-progress-${goal.id}`}>Set total {goal.unit} logged</label>
+            <div className="flex flex-wrap gap-2">
+              <Input type="number" inputMode="numeric" min={0} max={goal.targetValue} step={1} id={`goal-progress-${goal.id}`} className="w-28" required value={adjusted} onChange={(event) => setAdjusted(event.target.value)} />
+              <Button size="sm" type="submit" disabled={saving || Number(adjusted) === goal.currentValue}>Save total</Button>
+            </div>
+          </form>
+          {confirmDelete ? (
+            <div className="space-y-2">
+              <p className="text-sm">Delete this goal and its XP entries? This can’t be undone.</p>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="destructive" size="sm" onClick={() => void remove()} disabled={saving}>Delete goal</Button>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmDelete(false)} disabled={saving}>Keep goal</Button>
+              </div>
+            </div>
+          ) : <Button type="button" variant="ghost" size="sm" className="text-destructive" onClick={() => setConfirmDelete(true)} disabled={saving}>Delete…</Button>}
+        </div>
+      )}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      <p role="status" className="text-xs text-muted-foreground empty:hidden">{saving ? "Saving…" : feedback}</p>
+    </article>
   );
 }

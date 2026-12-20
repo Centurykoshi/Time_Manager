@@ -47,13 +47,14 @@ export function XpAllTimeModal({
           >
             <div className="flex items-center justify-between border-b border-border/40 px-6 py-4">
               <div>
-                <h2 className="text-2xl font-semibold">All time XP</h2>
-                <p className="text-sm text-muted-foreground">Every tracked day with earned XP</p>
+                <h2 className="text-2xl font-semibold">Daily XP history</h2>
+                <p className="text-sm text-muted-foreground">Recorded daily totals after the cap</p>
               </div>
               <Button
                 onClick={onClose}
                 variant="ghost"
                 size="icon"
+                aria-label="Close daily XP history"
                 className="shrink-0"
               >
                 <X className="h-5 w-5" />
@@ -63,7 +64,7 @@ export function XpAllTimeModal({
             <div className="max-h-[calc(80vh-88px)] space-y-3 overflow-y-auto px-6 py-4 pr-3">
               {loading ? (
                 <div className="rounded-xl border border-dashed border-border/60 px-4 py-6 text-center text-sm text-muted-foreground">
-                  Loading all-time XP...
+                  Loading daily XP history…
                 </div>
               ) : entries.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-border/60 px-4 py-6 text-center text-sm text-muted-foreground">

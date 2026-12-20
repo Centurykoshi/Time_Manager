@@ -6,12 +6,12 @@ import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Badge } from "./ui/badge";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "./ui/sheet";
-import { getTodoCache, loadRemoteTodos, type SharedTodo } from "@/lib/todo-cache";
-import { getGoalCache, loadRemoteGoals } from "@/lib/goal-cache";
+import { useTaskSync } from "@/lib/use-task-sync";
+import { useDashboardResources } from "./DashboardResources";
+
 
 type SidebarPage = "main" | "todos" | "goals";
 
-type SearchTodo = { id: string; title: string; description?: string | null };
 type SearchGoal = { id: string; title: string; description?: string | null; cadence: string };
 
 type CommandSearchProps = {
@@ -19,9 +19,10 @@ type CommandSearchProps = {
 };
 
 export function CommandSearch({ onNavigate }: CommandSearchProps) {
+  const { goals: resource, ownerId } = useDashboardResources();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [todos, setTodos] = useState<SearchTodo[]>([]);
+  const { todos } = useTaskSync();
   const [goals, setGoals] = useState<SearchGoal[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -49,21 +50,7 @@ export function CommandSearch({ onNavigate }: CommandSearchProps) {
     const load = async () => {
       setIsLoading(true);
       try {
-        const cachedTodos = getTodoCache();
-        const cachedGoals = getGoalCache();
-
-        const [nextTodos, nextGoals] = await Promise.all([
-          cachedTodos ? Promise.resolve(cachedTodos) : loadRemoteTodos(),
-          cachedGoals ? Promise.resolve(cachedGoals.goals) : loadRemoteGoals().then((data) => data.goals),
-        ]);
-
-        setTodos(
-          (nextTodos as SharedTodo[]).map((todo) => ({
-            id: todo.id,
-            title: todo.title,
-            description: todo.description ?? null,
-          })),
-        );
+        const nextGoals = ownerId ? (await resource.load()).goals : [];
         setGoals(
           nextGoals.map((goal) => ({
             id: goal.id,
@@ -80,7 +67,7 @@ export function CommandSearch({ onNavigate }: CommandSearchProps) {
     };
 
     void load();
-  }, [open]);
+  }, [open, ownerId, resource]);
 
   const normalizeText = (value?: string | null) =>
     (value ?? "")
