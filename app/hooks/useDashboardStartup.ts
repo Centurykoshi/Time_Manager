@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { authClient } from "@/lib/auth-client";
+import { createAccountFetch, recheckDashboardIdentity } from "@/lib/account-bound-fetch";
 import type { DashboardSnapshot } from "@/lib/dashboard-types";
 import { getTimeZoneHeaders } from "@/lib/timezone";
 
@@ -15,6 +16,8 @@ export function useDashboardIdentity() {
 
   useEffect(() => {
     let active = true;
+    let generation = 0;
+    let pending = false;
     const signedOut = () => {
       setSession(null);
       if (new URLSearchParams(window.location.search).get("mini") === "1") {
@@ -22,52 +25,81 @@ export function useDashboardIdentity() {
       }
     };
 
-    void authClient.getSession().then(({ data, error }) => {
-      if (!active) return;
-      if (error && error.status !== 401) {
-        setFailed(true);
-        return;
-      }
-      const user = data?.user;
-      if (user?.id && !user.email?.includes("focus.local")) {
-        setSession({ user: { ...user, image: user.image ?? undefined } });
-      } else {
-        signedOut();
-      }
-    }).catch(() => { if (active) setFailed(true); });
-    return () => { active = false; };
+    const verify = (clearPrevious = false) => {
+      if (pending && !clearPrevious) return;
+      const check = ++generation;
+      pending = true;
+      if (clearPrevious) setSession(undefined);
+      void authClient.getSession({ fetchOptions: { cache: "no-store" } }).then(({ data, error }) => {
+        if (!active || check !== generation) return;
+        if (error && error.status !== 401) {
+          setFailed(true);
+          return;
+        }
+        setFailed(false);
+        const user = data?.user;
+        if (user?.id && !user.email?.includes("focus.local")) {
+          setSession({ user: { ...user, image: user.image ?? undefined } });
+        } else {
+          signedOut();
+        }
+      }).catch(() => { if (active && check === generation) setFailed(true); })
+        .finally(() => { if (check === generation) pending = false; });
+    };
+
+    const onFocus = () => verify();
+    const onPageShow = (event: PageTransitionEvent) => { if (event.persisted) verify(); };
+    const onMismatch = () => verify(true);
+    verify();
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("pageshow", onPageShow);
+    window.addEventListener(recheckDashboardIdentity, onMismatch);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener(recheckDashboardIdentity, onMismatch);
+    };
   }, [attempt]);
 
   return { session, sessionFailed, retrySession };
 }
 
-export function useDashboardSnapshot() {
-  const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
-  const [snapshotFailed, setFailed] = useState(false);
+export function useDashboardSnapshot(ownerId: string | null | undefined) {
+  const [result, setResult] = useState<{ ownerId: string; snapshot: DashboardSnapshot | null; failed: boolean } | null>(null);
+  // Mask the old account synchronously, before React cleans up its request.
+  const current = result?.ownerId === ownerId ? result : null;
   const refreshSnapshot = useCallback(() => {
     window.dispatchEvent(new Event("dashboard:changed"));
   }, []);
 
   useEffect(() => {
+    if (!ownerId) {
+      setResult(null);
+      return;
+    }
+    const boundOwner = ownerId;
+    const send = createAccountFetch(boundOwner, () => window.dispatchEvent(new Event(recheckDashboardIdentity)));
     let request: AbortController | undefined;
     let day = new Date().toDateString();
     const load = async () => {
       request?.abort();
-      const current = new AbortController();
-      request = current;
+      const currentRequest = new AbortController();
+      request = currentRequest;
       try {
-        const response = await fetch("/api/dashboard", {
+        const response = await send("/api/dashboard", {
           headers: getTimeZoneHeaders(),
-          signal: current.signal,
+          signal: currentRequest.signal,
         });
         if (!response.ok) throw new Error("Dashboard unavailable");
-        const next: DashboardSnapshot = await response.json();
-        if (!current.signal.aborted) {
-          setSnapshot(next);
-          setFailed(false);
+        const snapshot: DashboardSnapshot = await response.json();
+        if (!currentRequest.signal.aborted) {
+          setResult({ ownerId: boundOwner, snapshot, failed: false });
         }
       } catch {
-        if (!current.signal.aborted) setFailed(true);
+        if (!currentRequest.signal.aborted) {
+          setResult(previous => ({ ownerId: boundOwner, snapshot: previous?.ownerId === boundOwner ? previous.snapshot : null, failed: true }));
+        }
       }
     };
 
@@ -82,7 +114,7 @@ export function useDashboardSnapshot() {
       window.removeEventListener("dashboard:changed", load);
       window.clearInterval(timer);
     };
-  }, []);
+  }, [ownerId]);
 
-  return { snapshot, snapshotFailed, refreshSnapshot };
+  return { snapshot: current?.snapshot ?? null, snapshotFailed: current?.failed ?? false, refreshSnapshot };
 }

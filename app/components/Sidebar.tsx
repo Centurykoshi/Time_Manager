@@ -32,8 +32,8 @@ type SidebarPage = "main" | "todos" | "goals" | "xp";
 interface SidebarProps {
   activePage: SidebarPage;
   onPageChange: (page: SidebarPage) => void;
-  todoCount: number;
-  goalCount: number;
+  todoCount?: number;
+  goalCount?: number;
   xpCount?: number;
   session?: { user?: { email?: string; name?: string; image?: string; provider?: string } };
   snapshot?: DashboardSnapshot | null;

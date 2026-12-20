@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import type { SharedTodo } from "@/lib/todo-cache";
 import { newTask, useTaskSync } from "@/lib/use-task-sync";
 import { TaskSyncNotice } from "./TaskSyncNotice";
+import { TaskComposer, type TaskDraft } from "./TaskComposer";
 
 type Difficulty = "EASY" | "MEDIUM" | "HARD" | "BOSS";
 
@@ -68,13 +69,12 @@ function fromSharedTodo(todo: SharedTodo): Todo {
   };
 }
 
-export function TodoPanel({ ownerId }: { ownerId?: string | null }) {
-  const sync = useTaskSync(ownerId);
+export function TodoPanel() {
+  const sync = useTaskSync();
   const todos = sync.todos.map(fromSharedTodo);
   const loading = sync.status === "loading";
   const { play } = useSfx();
   const [now, setNow] = useState(() => new Date());
-  const [text, setText] = useState("");
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [activeTodoId, setActiveTodoId] = useState<string | null>(null);
   const [menuPosition, setMenuPosition] = useState<{ top: number; left: number } | null>(null);
@@ -195,11 +195,10 @@ export function TodoPanel({ ownerId }: { ownerId?: string | null }) {
   const panelTodos = [...visibleTodos, ...carryOverTodos];
   const doneCount = visibleTodos.filter((todo) => todo.done).length;
 
-  function add() {
-    const title = text.trim();
-    if (title && sync.mutate({ kind: "add", task: newTask(title) })) {
-      setText(""); play("addTask"); showTaskToast(`Task added: ${title}`);
-    }
+  function add(draft: TaskDraft) {
+    const accepted = sync.mutate({ kind: "add", task: { ...newTask(draft.title), ...draft } });
+    if (accepted) play("addTask");
+    return accepted;
   }
   function toggle(id: string) {
     const target = todos.find(t => t.id === id);
@@ -219,7 +218,7 @@ export function TodoPanel({ ownerId }: { ownerId?: string | null }) {
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 10 }}
+      initial={false}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.3, delay: 0.1 }}
       className="relative flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border/40 bg-card/50 p-6"
@@ -229,28 +228,9 @@ export function TodoPanel({ ownerId }: { ownerId?: string | null }) {
         <h3 className="text-lg font-semibold">Task list</h3>
       </div>
 
-      <motion.div
-        initial={{ scale: 0.95 }}
-        animate={{ scale: 1 }}
-        transition={{ duration: 0.2, delay: 0.1 }}
-        className="mb-4 flex gap-2"
-      >
-        <input
-          value={text}
-          disabled={!sync.canEdit}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") add();
-          }}
-          placeholder="Add a task..."
-          className="flex h-9 flex-1 rounded-lg border border-border/40 bg-secondary/20 px-3 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/50"
-        />
-        <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
-          <Button disabled={!sync.canEdit} onClick={add} size="sm" className="px-4">
-            Add
-          </Button>
-        </motion.div>
-      </motion.div>
+      <div className="mb-4">
+        <TaskComposer compact canEdit={sync.canEdit} onAdd={add} />
+      </div>
 
       <motion.div
         ref={listRef}

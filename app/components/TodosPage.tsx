@@ -2,22 +2,20 @@
 
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { CheckCircle2, Trash2, Plus } from "lucide-react";
+import { CheckCircle2, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Button } from "./ui/button";
-import { Input } from "./ui/input";
 import { Badge } from "./ui/badge";
 import type { SharedTodo as TodoItem } from "@/lib/todo-cache";
 import { newTask, useTaskSync } from "@/lib/use-task-sync";
 import { TaskSyncNotice } from "./TaskSyncNotice";
+import { TaskComposer, type TaskDraft } from "./TaskComposer";
 
 type TimeFilter = "today" | "yesterday" | "week" | "month" | "year" | "allTime";
 
-export function TodosPage({ ownerId }: { ownerId?: string | null }) {
-  const sync = useTaskSync(ownerId);
+export function TodosPage() {
+  const sync = useTaskSync();
   const todos = sync.todos;
   const isLoading = sync.status === "loading";
-  const [newTodoTitle, setNewTodoTitle] = useState("");
   const [activeFilter, setActiveFilter] = useState<TimeFilter>("today");
 
   const getFilteredTodos = () => {
@@ -91,9 +89,10 @@ export function TodosPage({ ownerId }: { ownerId?: string | null }) {
     return "border-primary/40 bg-primary/10 hover:border-primary/60 hover:bg-primary/15";
   };
 
-  const handleAddTodo = () => {
-    const title = newTodoTitle.trim();
-    if (title && sync.mutate({ kind: "add", task: newTask(title) })) setNewTodoTitle("");
+  const handleAddTodo = (draft: TaskDraft) => {
+    const accepted = sync.mutate({ kind: "add", task: { ...newTask(draft.title), ...draft } });
+    if (accepted && activeFilter === "yesterday") setActiveFilter("today");
+    return accepted;
   };
   const handleToggleTodo = (id: string, currentStatus: boolean) =>
     sync.mutate({ kind: "change", id, fields: { isDone: !currentStatus } });
@@ -113,7 +112,7 @@ export function TodosPage({ ownerId }: { ownerId?: string | null }) {
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 20 }}
+      initial={false}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.3 }}
       className="space-y-6"
@@ -125,6 +124,8 @@ export function TodosPage({ ownerId }: { ownerId?: string | null }) {
           {completedCount} of {filteredTodos.length} completed
         </p>
       </div>
+
+      <TaskComposer canEdit={sync.canEdit} onAdd={handleAddTodo} />
 
       {/* Time Filters */}
       <div className="flex gap-2 flex-wrap">
@@ -142,22 +143,6 @@ export function TodosPage({ ownerId }: { ownerId?: string | null }) {
             {filter.label}
           </button>
         ))}
-      </div>
-
-      {/* Add Todo Form */}
-      <div className="flex gap-2">
-        <Input
-          placeholder="Add a new task..."
-          value={newTodoTitle}
-          onChange={(e) => setNewTodoTitle(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && handleAddTodo()}
-          disabled={!sync.canEdit}
-          className="flex-1"
-        />
-        <Button onClick={handleAddTodo} disabled={!sync.canEdit} size="sm" className="gap-2">
-          <Plus className="w-4 h-4" />
-          Add
-        </Button>
       </div>
 
       {/* Progress Bar */}

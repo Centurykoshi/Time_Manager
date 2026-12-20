@@ -5,7 +5,8 @@ import { Prisma } from "@/generated/prisma";
 import { prisma } from "./prisma";
 import { writeStudySession } from "./study-session-write";
 import { auth } from "./auth";
-import { getXpLevel, MAX_DAILY_XP } from "./xp";
+import { getXpLevel, MAX_DAILY_XP, SESSION_MINUTES_PER_XP } from "./xp";
+import { dashboardXpSql } from "./dashboard-xp-sql";
 import { addDaysToDateKey, dateFromKey, getWeekdayInTimeZone, startOfWeekKeyInTimeZone, toDateKeyInTimeZone } from "./timezone";
 import type { DashboardSnapshot } from "./dashboard-types";
 
@@ -114,8 +115,7 @@ function getStreakState(
   };
 }
 
-export async function getDashboardSnapshot(timeZone = "UTC"): Promise<DashboardSnapshot> {
-  const user = await getCurrentUser();
+export async function getDashboardSnapshot(user: { id: string }, timeZone = "UTC"): Promise<DashboardSnapshot> {
   const now = new Date();
   const todayKey = toDateKeyInTimeZone(now, timeZone);
   // PostgreSQL's POSIX zone strings use the opposite sign from Intl fixed offsets.
@@ -174,35 +174,9 @@ export async function getDashboardSnapshot(timeZone = "UTC"): Promise<DashboardS
       },
     }),
     prisma.goal.count({ where: { userId: user.id, isArchived: false } }),
-    prisma.$queryRaw<Array<{ total_xp: bigint | number | null }>>(Prisma.sql`
-      WITH task_xp AS (
-        SELECT DATE_TRUNC('day', "completedAt")::date AS day, SUM("xpEarned")::int AS xp
-        FROM "todo_items"
-        WHERE "userId" = ${user.id}
-          AND "isDone" = true
-          AND "xpEarned" > 0
-          AND "completedAt" IS NOT NULL
-        GROUP BY 1
-      ),
-      session_xp AS (
-        SELECT DATE_TRUNC('day', "startedAt")::date AS day, SUM(FLOOR("durationMinutes" / 10.0))::int AS xp
-        FROM "study_sessions"
-        WHERE "userId" = ${user.id}
-          AND "durationMinutes" > 0
-        GROUP BY 1
-      ),
-      merged AS (
-        SELECT day, SUM(xp)::int AS day_xp
-        FROM (
-          SELECT day, xp FROM task_xp
-          UNION ALL
-          SELECT day, xp FROM session_xp
-        ) daily
-        GROUP BY day
-      )
-      SELECT COALESCE(SUM(LEAST(${MAX_DAILY_XP}, GREATEST(0, day_xp))), 0) AS total_xp
-      FROM merged
-    `),
+    prisma.$queryRaw<Array<{ total_xp: bigint }>>(
+      dashboardXpSql(Prisma.sql, user.id, dbTimeZone, SESSION_MINUTES_PER_XP, MAX_DAILY_XP),
+    ),
   ]);
 
 

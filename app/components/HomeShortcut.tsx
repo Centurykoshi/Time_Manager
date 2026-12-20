@@ -6,7 +6,7 @@ import { Home } from "lucide-react";
 
 export function HomeShortcut() {
   const pathname = usePathname();
-  if (pathname === "/") return null;
+  if (pathname === "/" || pathname === "/timer-alarm") return null;
 
   return (
     <Link

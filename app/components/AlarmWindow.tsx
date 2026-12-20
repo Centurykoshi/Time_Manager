@@ -142,11 +142,10 @@ export function AlarmWindow() {
     channel.postMessage({ muted });
     channel.close();
   };
-  const desktop = window.aurelionDesktop;
 
   if (compact) return (
     <main className="relative flex h-screen w-screen items-center justify-center bg-transparent [app-region:drag]">
-      <button onClick={() => { setCompact(false); desktop?.expandAlarm(); }} className="flex h-[48px] w-[48px] cursor-pointer items-center justify-center border-0 bg-transparent p-0 text-primary [app-region:no-drag]" aria-label="Open Timu">
+      <button onClick={() => { setCompact(false); window.aurelionDesktop?.expandAlarm(); }} className="flex h-[48px] w-[48px] cursor-pointer items-center justify-center border-0 bg-transparent p-0 text-primary [app-region:no-drag]" aria-label="Open Timu">
         <Bell className={`h-8 w-8 ${activeSettings.timerStatus === "RUNNING" ? "timer-bell-glow" : ""}`} fill="currentColor" />
       </button>
       <button onClick={toggleSound} className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full border border-primary/30 bg-background/90 text-primary shadow-lg [app-region:no-drag]" aria-label={soundMuted ? "Unmute timer sound" : "Mute timer sound"} aria-pressed={soundMuted} title={soundMuted ? "Unmute timer sound" : "Mute timer sound"}>
@@ -165,10 +164,10 @@ export function AlarmWindow() {
         status={status}
         soundMuted={soundMuted}
         idleMessage="All the best, friend"
-        onCompact={() => { setCompact(true); desktop?.compactAlarm(); }}
-        onMinimize={() => desktop?.minimizeAlarm()}
-        onClose={() => desktop?.closeAlarm()}
-        onOpenMain={() => desktop?.openMain()}
+        onCompact={() => { setCompact(true); window.aurelionDesktop?.compactAlarm(); }}
+        onMinimize={() => window.aurelionDesktop?.minimizeAlarm()}
+        onClose={() => window.aurelionDesktop?.closeAlarm()}
+        onOpenMain={() => window.aurelionDesktop?.openMain()}
         onStart={start}
         onPause={pause}
         onReset={reset}

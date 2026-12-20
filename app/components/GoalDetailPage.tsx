@@ -1,177 +1,87 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { motion } from "framer-motion";
-import { ArrowLeft, Plus } from "lucide-react";
+import { useState, type FormEvent } from "react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
-import { Goal, GoalGroup, formatGoalTagLabel, groupLabels } from "./goals";
 import { DIFFICULTY_XP, type Difficulty } from "@/lib/xp";
+import { cadenceWindowDays, goalPeriodLabels, groupOrder, type GoalCadence } from "./goals";
+import type { GoalInput } from "./GoalsPage";
 
-type GoalDetailPageProps = {
-  group: GoalGroup;
-  goals: Goal[];
-  onBack: () => void;
-  onCreate: (group: GoalGroup, title: string, target: number, description: string, unit: string, difficulty: Difficulty) => Promise<Goal | null>;
-  onDelete: (id: string) => Promise<void>;
-  onUpdateProgress: (id: string, newValue: number) => Promise<void>;
-};
+const difficulties = Object.keys(DIFFICULTY_XP) as Difficulty[];
+const selectStyle = "h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring";
 
-export function GoalDetailPage({ group, goals, onBack, onCreate, onDelete, onUpdateProgress }: GoalDetailPageProps) {
+export function GoalDetailPage({ initialCadence, onCreate, onCancel }: {
+  initialCadence: GoalCadence;
+  onCreate: (goal: GoalInput) => Promise<void>;
+  onCancel: () => void;
+}) {
   const [title, setTitle] = useState("");
+  const [target, setTarget] = useState("");
+  const [unit, setUnit] = useState("");
+  const [cadence, setCadence] = useState(initialCadence);
   const [description, setDescription] = useState("");
-  const [target, setTarget] = useState("10");
-  const [unit, setUnit] = useState("sessions");
   const [difficulty, setDifficulty] = useState<Difficulty>("MEDIUM");
-  const [isAdding, setIsAdding] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
 
-  useEffect(() => {
-    const onShortcut = (event: KeyboardEvent) => {
-      if (!event.ctrlKey || event.altKey || event.metaKey) return;
-
-      const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
-        return;
-      }
-
-      const key = event.key.toLowerCase();
-      const shortcutMap: Record<string, Difficulty> = {
-        e: "EASY",
-        m: "MEDIUM",
-        h: "HARD",
-        b: "BOSS",
-      };
-
-      const nextDifficulty = shortcutMap[key];
-      if (!nextDifficulty) return;
-
-      event.preventDefault();
-      event.stopPropagation();
-      setDifficulty(nextDifficulty);
-    };
-
-    window.addEventListener("keydown", onShortcut, true);
-    return () => window.removeEventListener("keydown", onShortcut, true);
-  }, []);
-
-  const handleAdd = async () => {
-    const trimmedTitle = title.trim();
-    const parsedTarget = Number(target);
-
-    if (!trimmedTitle || !Number.isFinite(parsedTarget) || parsedTarget <= 0) return;
-
-    setIsAdding(true);
-    try {
-      const created = await onCreate(group, trimmedTitle, parsedTarget, description.trim(), unit.trim() || "sessions", difficulty);
-      if (created) {
-        setTitle("");
-        setDescription("");
-        setTarget("10");
-        setUnit("sessions");
-        setDifficulty("MEDIUM");
-      }
-    } finally {
-      setIsAdding(false);
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    const amount = Number(target);
+    if (!title.trim() || !unit.trim() || !Number.isInteger(amount) || amount < 1 || amount > 2_147_483_647) {
+      setError("Enter a goal name, what you’re counting, and a whole number above zero.");
+      return;
     }
-  };
+    setError("");
+    setSaving(true);
+    try {
+      await onCreate({ title: title.trim(), unit: unit.trim(), target: amount, cadence, description: description.trim(), difficulty });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn’t create the goal. Try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
-    <motion.section initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }} className="space-y-6">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">{group.type}</p>
-          <h2 className="mt-1 text-3xl font-semibold">{groupLabels[group.type]}</h2>
-          <p className="mt-2 text-sm text-muted-foreground">Create goals for this cadence and track progress from one dedicated view.</p>
-        </div>
-        <Button variant="outline" onClick={onBack} className="gap-2">
-          <ArrowLeft className="h-4 w-4" />
-          Back to grid
-        </Button>
+    <form onSubmit={handleSubmit} className="space-y-4 rounded-2xl border border-primary/25 bg-muted/15 p-4 sm:p-5" aria-labelledby="new-goal-heading">
+      <h2 id="new-goal-heading" className="text-lg font-semibold">Create a goal</h2>
+      <label className="block space-y-1.5 text-sm font-medium">
+        <span>Goal name</span>
+        <Input autoFocus value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Draw every week" required />
+      </label>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <label className="min-w-0 space-y-1.5 text-sm font-medium">
+          <span>Target</span>
+          <Input type="number" inputMode="numeric" min={1} max={2_147_483_647} step={1} value={target} onChange={(event) => setTarget(event.target.value)} placeholder="3" required />
+        </label>
+        <label className="min-w-0 space-y-1.5 text-sm font-medium">
+          <span>Count in</span>
+          <Input value={unit} onChange={(event) => setUnit(event.target.value)} placeholder="sketches" required />
+        </label>
+        <label className="col-span-2 min-w-0 space-y-1.5 text-sm font-medium sm:col-span-1">
+          <span>Time frame</span>
+          <select className={selectStyle} value={cadence} onChange={(event) => setCadence(event.target.value as GoalCadence)}>
+            {groupOrder.map((period) => <option key={period} value={period}>{period === "ALL_TIME" ? goalPeriodLabels[period] : `${goalPeriodLabels[period]} · ${cadenceWindowDays[period]} days`}</option>)}
+          </select>
+        </label>
       </div>
-
-      <div className="grid gap-4 xl:grid-cols-[1.05fr_0.95fr]">
-        <div className="rounded-2xl border border-border/60 bg-muted/15 p-4">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <h3 className="text-lg font-semibold">Create a goal</h3>
-              <p className="text-sm text-muted-foreground">This goal will be saved under {groupLabels[group.type].toLowerCase()}.</p>
-            </div>
-            <span className="rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground">{goals.length} saved</span>
-          </div>
-
-          <div className="mt-4 grid gap-3">
-            <Input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Goal title" />
-            <Input value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Short description" />
-            <div className="space-y-3 rounded-xl border border-border/60 bg-background/40 p-3">
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-sm font-medium">Difficulty tag</p>
-                <p className="text-xs text-muted-foreground">Ctrl+E / M / H / B</p>
-              </div>
-              <div className="grid gap-2 sm:grid-cols-4">
-                {(["EASY", "MEDIUM", "HARD", "BOSS"] as Difficulty[]).map((option) => (
-                  <Button
-                    key={option}
-                    type="button"
-                    variant={difficulty === option ? "default" : "outline"}
-                    onClick={() => setDifficulty(option)}
-                    className="justify-center"
-                  >
-                    <span>{option}</span>
-                  </Button>
-                ))}
-              </div>
-            </div>
-            <div className="grid gap-3 md:grid-cols-[0.9fr_1fr_1fr]">
-              <Input value={target} onChange={(event) => setTarget(event.target.value)} type="number" min="1" placeholder="Target" />
-              <Input value={unit} onChange={(event) => setUnit(event.target.value)} placeholder="Unit" />
-              <Button onClick={handleAdd} disabled={isAdding} className="gap-2">
-                <Plus className="h-4 w-4" />
-                Add goal
-              </Button>
-            </div>
-          </div>
+      <p className="text-sm text-muted-foreground">
+        {target || "3"} {unit.trim() || "sketches"} {cadence === "ALL_TIME" ? "with no deadline" : `in ${cadenceWindowDays[cadence]} days`}
+        <span className="block text-xs">Log progress manually. The count doesn’t reset automatically.</span>
+      </p>
+      <details className="text-sm">
+        <summary className="cursor-pointer text-muted-foreground">More options</summary>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <label className="space-y-1.5 font-medium"><span>Notes (optional)</span><Input value={description} onChange={(event) => setDescription(event.target.value)} /></label>
+          <label className="space-y-1.5 font-medium"><span>Difficulty (affects XP)</span><select className={selectStyle} value={difficulty} onChange={(event) => setDifficulty(event.target.value as Difficulty)}>{difficulties.map((option) => <option key={option} value={option}>{option.charAt(0) + option.slice(1).toLowerCase()}</option>)}</select></label>
         </div>
-
-        <div className="rounded-2xl border border-border/60 bg-muted/15 p-4">
-          <h3 className="text-lg font-semibold">Goals in this view</h3>
-          <div className="mt-4 space-y-3">
-            {goals.length === 0 ? <p className="rounded-xl border border-dashed border-border/60 px-4 py-6 text-sm text-muted-foreground">No goals in this cadence yet.</p> : null}
-            {goals.map((goal) => {
-              const progress = Math.min(100, Math.round((goal.currentValue / Math.max(goal.targetValue, 1)) * 100));
-
-              return (
-                <motion.div key={goal.id} layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="rounded-2xl border border-border/60 bg-card/85 p-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="text-base font-semibold">{goal.title}</p>
-                      {goal.goalTag ? <p className="mt-1 text-xs uppercase tracking-[0.14em] text-primary/80">{formatGoalTagLabel(goal.goalTag)} · {goal.goalTag.goalXp} XP tag</p> : null}
-                      {goal.description ? <p className="mt-1 text-sm text-muted-foreground">{goal.description}</p> : null}
-                      <p className="mt-2 text-xs text-muted-foreground">{goal.currentValue} of {goal.targetValue} {goal.unit}</p>
-                    </div>
-                    <button onClick={() => void onDelete(goal.id)} className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" aria-label="Delete goal">
-                      ×
-                    </button>
-                  </div>
-
-                  <div className="mt-3 h-2 overflow-hidden rounded-full bg-secondary/60">
-                    <div className="h-full rounded-full bg-primary" style={{ width: `${progress}%` }} />
-                  </div>
-
-                  <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
-                    <span>{progress}% complete</span>
-                    <div className="flex gap-2">
-                      <Button size="sm" variant="outline" onClick={() => void onUpdateProgress(goal.id, Math.max(0, goal.currentValue - 1))}>-1</Button>
-                      <Button size="sm" variant="outline" onClick={() => void onUpdateProgress(goal.id, Math.min(goal.currentValue + 1, goal.targetValue))}>+1</Button>
-                      <Button size="sm" variant="outline" onClick={() => void onUpdateProgress(goal.id, Math.min(goal.currentValue + 5, goal.targetValue))}>+5</Button>
-                      <Button size="sm" variant="outline" onClick={() => void onUpdateProgress(goal.id, Math.min(goal.currentValue + 10, goal.targetValue))}>+10</Button>
-                    </div>
-                  </div>
-                </motion.div>
-              );
-            })}
-          </div>
-        </div>
+      </details>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={saving}>{saving ? "Creating…" : "Create goal"}</Button>
+        <Button type="button" variant="ghost" onClick={onCancel} disabled={saving}>Cancel</Button>
       </div>
-    </motion.section>
+    </form>
   );
 }

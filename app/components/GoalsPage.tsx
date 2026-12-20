@@ -1,51 +1,61 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { ArrowRight, CalendarDays, Clock3, Target, Trophy } from "lucide-react";
+import { Plus, Target } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Goal, GoalCadence, GoalGroup, groupLabels, groupOrder } from "./goals";
+import { type GoalCadence, type GoalGroup, goalPeriodLabels, groupOrder } from "./goals";
 import { GoalDetailPage } from "./GoalDetailPage";
 import { GoalProgressCard } from "./GoalProgressCard";
-import { XpPage } from "./XpPage";
+import { Button } from "./ui/button";
+import { toast } from "sonner";
 import { notifyGoalReached } from "@/lib/notifications";
 import { DIFFICULTY_XP, type Difficulty } from "@/lib/xp";
-import { getGoalCache, loadRemoteGoals, setGoalCache, subscribeGoalCache, type GoalRecord } from "@/lib/goal-cache";
+import { useDashboardResources } from "./DashboardResources";
+import type { GoalRecord } from "@/lib/goal-cache";
 
 function formatDifficultyLabel(difficulty: Difficulty) {
   return difficulty.charAt(0) + difficulty.slice(1).toLowerCase();
 }
 
+export type GoalInput = { title: string; target: number; unit: string; cadence: GoalCadence; description: string; difficulty: Difficulty };
+
 export function GoalsPage() {
+  const { goals: resource, request } = useDashboardResources();
   const [goals, setGoals] = useState<GoalRecord[]>([]);
   const [groups, setGroups] = useState<GoalGroup[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [activeGroupFilter, setActiveGroupFilter] = useState<GoalCadence | "ALL">("WEEKLY");
-  const [selectedCadence, setSelectedCadence] = useState<GoalCadence | null>(null);
-  const [activeView, setActiveView] = useState<"goals" | "xp">("goals");
+  const [isLoading, setIsLoading] = useState(() => !resource.get());
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [activeGroupFilter, setActiveGroupFilter] = useState<GoalCadence | "ALL">("ALL");
+  const [showCreate, setShowCreate] = useState(false);
+  const newGoalButton = useRef<HTMLButtonElement>(null);
+  const latestGoals = useRef(goals);
 
   const applyGoalData = (groupsData: GoalGroup[], goalsData: GoalRecord[]) => {
     setGroups(groupsData);
+    latestGoals.current = goalsData;
     setGoals(goalsData);
     setIsLoading(false);
   };
 
   const writeGoalData = (groupsData: GoalGroup[], goalsData: GoalRecord[]) => {
     applyGoalData(groupsData, goalsData);
-    setGoalCache({ groups: groupsData, goals: goalsData });
+    resource.set({ groups: groupsData, goals: goalsData });
   };
 
   useEffect(() => {
     let active = true;
 
-    const unsubscribe = subscribeGoalCache((nextData) => {
+    const unsubscribe = resource.subscribe((nextData) => {
       if (!active || !nextData) return;
+      setFailed(false);
       applyGoalData(nextData.groups, nextData.goals);
     });
 
     const loadAll = async () => {
       try {
-        const cachedData = getGoalCache();
+        const cachedData = resource.get();
         if (cachedData) {
           if (active) {
             applyGoalData(cachedData.groups, cachedData.goals);
@@ -53,33 +63,35 @@ export function GoalsPage() {
           return;
         }
 
-        const nextData = await loadRemoteGoals();
+        const nextData = await resource.load();
         if (active) {
           applyGoalData(nextData.groups, nextData.goals);
         }
       } catch (err) {
         console.error(err);
-        if (active) {
+        if (active && !resource.get()) {
+          setFailed(true);
           setIsLoading(false);
         }
       }
     };
 
-    setIsLoading(true);
+    setFailed(false);
+    setIsLoading(!resource.get());
     void loadAll();
 
     return () => {
       active = false;
       unsubscribe();
     };
-  }, []);
+  }, [attempt, resource]);
 
   const ensureTag = async (tagName: string, goalXp: number) => {
     const trimmed = tagName.trim();
     if (!trimmed) return null;
 
     try {
-      const response = await fetch("/api/todo-tags", {
+      const response = await request("/api/todo-tags", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: trimmed, goalXp }),
@@ -96,195 +108,112 @@ export function GoalsPage() {
     }
   };
 
-  const createGoal = async (group: GoalGroup, title: string, target: number, description: string, unit: string, difficulty: Difficulty) => {
-    if (!title || !target) return null;
-    try {
-      const tag = await ensureTag(formatDifficultyLabel(difficulty), DIFFICULTY_XP[difficulty]);
-      const res = await fetch("/api/goals", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title,
-          description: description.trim() || null,
-          targetValue: Math.round(target),
-          cadence: group.type,
-          currentValue: 0,
-          unit: unit.trim() || "sessions",
-          goalGroupId: group.id,
-          goalTagId: tag?.id ?? null,
-        }),
-      });
-      if (res.ok) {
-        const j = await res.json();
-        const nextGoals = [j.goal, ...goals];
-        writeGoalData(groups, nextGoals);
-        window.dispatchEvent(new Event("dashboard:changed"));
-        return j.goal;
-      }
-    } catch (err) {
-      console.error(err);
-    }
-    return null;
+  const closeForm = () => {
+    setShowCreate(false);
+    requestAnimationFrame(() => newGoalButton.current?.focus());
   };
 
-  const handleUpdateProgress = async (id: string, newValue: number) => {
-    try {
-      const goal = goals.find((g) => g.id === id);
-      const response = await fetch(`/api/goals/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ currentValue: newValue }),
-      });
+  const createGoal = async ({ title, target, description, unit, cadence, difficulty }: GoalInput) => {
+    const tag = await ensureTag(formatDifficultyLabel(difficulty), DIFFICULTY_XP[difficulty]);
+    const res = await request("/api/goals", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title, description: description || null, targetValue: target, cadence, currentValue: 0,
+        unit, goalGroupId: groups.find((group) => group.type === cadence)?.id ?? null, goalTagId: tag?.id ?? null,
+      }),
+    });
+    if (!res.ok) throw new Error("Couldn’t create the goal. Try again.");
+    const { goal } = await res.json() as { goal: GoalRecord };
+    writeGoalData(groups, [goal, ...latestGoals.current]);
+    setActiveGroupFilter("ALL");
+    window.dispatchEvent(new Event("dashboard:changed"));
+    closeForm();
+    toast.success("Goal created");
+  };
 
-      if (response.ok) {
-        const payload = (await response.json()) as { goal: GoalRecord };
-        const nextGoals = goals.map((x) => (x.id === id ? payload.goal : x));
-        writeGoalData(groups, nextGoals);
-        window.dispatchEvent(new Event("dashboard:changed"));
-
-        // Send notification if goal is reached
-        if (goal && newValue >= goal.targetValue && goal.currentValue < goal.targetValue) {
-          notifyGoalReached(goal.title);
-        }
-      }
-    } catch (error) {
-      console.error("Failed to update goal:", error);
+  const handleUpdateProgress = async (goal: GoalRecord, newValue: number, undoEntryId?: string) => {
+    const response = await request(`/api/goals/${goal.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ currentValue: newValue, expectedCurrentValue: goal.currentValue, undoEntryId }),
+    });
+    if (response.status === 409) {
+      await resource.load(true).catch(() => {});
+      throw new Error("Progress changed elsewhere. Review the current number before trying again.");
     }
+    if (!response.ok) throw new Error("Couldn’t save progress. Try again.");
+    const { goal: updated, progressEntryId } = await response.json() as { goal: GoalRecord; progressEntryId?: string };
+    writeGoalData(groups, latestGoals.current.map((item) => item.id === goal.id ? updated : item));
+    window.dispatchEvent(new Event("dashboard:changed"));
+    if (!undoEntryId && updated.currentValue >= updated.targetValue && goal.currentValue < goal.targetValue) {
+      notifyGoalReached(updated.title);
+    }
+    return { value: updated.currentValue, progressEntryId };
   };
 
   const handleDeleteGoal = async (id: string) => {
-    try {
-      const response = await fetch(`/api/goals/${id}`, { method: "DELETE" });
-
-      if (response.ok) {
-        const nextGoals = goals.filter((x) => x.id !== id);
-        writeGoalData(groups, nextGoals);
-        window.dispatchEvent(new Event("dashboard:changed"));
-      }
-    } catch (error) {
-      console.error("Failed to delete goal:", error);
-    }
+    const response = await request(`/api/goals/${id}`, { method: "DELETE" });
+    if (!response.ok) throw new Error("Couldn’t delete the goal. Try again.");
+    writeGoalData(groups, latestGoals.current.filter((goal) => goal.id !== id));
+    window.dispatchEvent(new Event("dashboard:changed"));
+    toast.success("Goal deleted");
   };
 
-  const orderedGroups = groupOrder.map((type) => groups.find((group) => group.type === type)).filter(Boolean) as GoalGroup[];
-  const goalsForGroup = (groupType: GoalCadence) => goals.filter((goal) => goal.goalGroup?.type === groupType || (!goal.goalGroup && goal.cadence === groupType));
-  const visibleGoals = activeGroupFilter === "ALL" ? goals : goalsForGroup(activeGroupFilter);
-  const selectedGroup = selectedCadence ? groups.find((group) => group.type === selectedCadence) : null;
+  const visible = goals.filter((goal) => activeGroupFilter === "ALL" || (goal.goalGroup?.type ?? goal.cadence) === activeGroupFilter);
+  const active = visible.filter((goal) => goal.currentValue < goal.targetValue);
+  const completed = visible.filter((goal) => goal.currentValue >= goal.targetValue);
+  const renderCard = (goal: GoalRecord) => (
+    <GoalProgressCard key={goal.id} goal={goal} onDelete={handleDeleteGoal} onUpdateProgress={handleUpdateProgress} />
+  );
 
   return (
-    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }} className="space-y-8">
-      <div className="space-y-2">
-        <h1 className="text-3xl font-semibold">Goals</h1>
-        <p className="text-sm text-muted-foreground">
-          {goals.length} active goal{goals.length !== 1 ? "s" : ""} • XP grows from completed focus sessions
-        </p>
+    <motion.section initial={false} animate={{ opacity: 1 }} className="space-y-6">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-semibold">Goals</h1>
+          <p className="mt-2 text-sm text-muted-foreground">Set a target and log progress as you go.</p>
+        </div>
+        <Button ref={newGoalButton} disabled={isLoading || failed || showCreate} aria-expanded={showCreate} onClick={() => setShowCreate(true)}>
+          <Plus className="size-4" aria-hidden="true" /> New goal
+        </Button>
+      </header>
+
+      {showCreate && <GoalDetailPage initialCadence={activeGroupFilter === "ALL" ? "WEEKLY" : activeGroupFilter} onCreate={createGoal} onCancel={closeForm} />}
+
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Filter goals by time frame">
+        {(["ALL", ...groupOrder] as const).map((period) => (
+          <Button key={period} size="sm" variant={activeGroupFilter === period ? "default" : "outline"} aria-pressed={activeGroupFilter === period} onClick={() => setActiveGroupFilter(period)}>
+            {period === "ALL" ? "All" : goalPeriodLabels[period]}
+          </Button>
+        ))}
       </div>
 
-      <div className="inline-flex rounded-full border border-border/60 bg-muted/20 p-1">
-        <button
-          onClick={() => setActiveView("goals")}
-          className={cn(
-            "inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm transition-colors",
-            activeView === "goals" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
-          )}
-        >
-          <Target className="h-4 w-4" />
-          Goals
-        </button>
-        <button
-          onClick={() => setActiveView("xp")}
-          className={cn(
-            "inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm transition-colors",
-            activeView === "xp" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
-          )}
-        >
-          <Trophy className="h-4 w-4" />
-          XP
-        </button>
-      </div>
-
-      {activeView === "xp" ? (
-        <XpPage />
-      ) : selectedGroup ? (
-        <GoalDetailPage
-          group={selectedGroup}
-          goals={goalsForGroup(selectedGroup.type)}
-          onBack={() => setSelectedCadence(null)}
-          onCreate={createGoal}
-          onDelete={handleDeleteGoal}
-          onUpdateProgress={handleUpdateProgress}
-        />
+      {failed ? (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-2xl border border-border/60 p-4">
+          <p>Couldn’t load goals.</p>
+          <Button variant="outline" onClick={() => setAttempt((value) => value + 1)}>Try again</Button>
+        </div>
+      ) : isLoading ? (
+        <p role="status" className="text-sm text-muted-foreground">Loading goals…</p>
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {orderedGroups.map((group) => {
-              const bucketGoals = goalsForGroup(group.type);
-              return (
-                <button
-                  key={group.id}
-                  onClick={() => setSelectedCadence(group.type)}
-                  className={cn(
-                    "group rounded-2xl border border-border/60 bg-muted/15 p-4 text-left transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:bg-muted/25",
-                    "focus:outline-none focus:ring-2 focus:ring-primary/40",
-                  )}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <div className="flex items-center gap-2 text-xs uppercase tracking-[0.16em] text-muted-foreground">
-                        {group.type === "WEEKLY" ? <CalendarDays className="h-3.5 w-3.5" /> : group.type === "MONTHLY" ? <Clock3 className="h-3.5 w-3.5" /> : <Target className="h-3.5 w-3.5" />}
-                        {group.type}
-                      </div>
-                      <h2 className="mt-2 text-lg font-semibold">{groupLabels[group.type]}</h2>
-                      <p className="mt-1 text-sm text-muted-foreground">Open the {groupLabels[group.type].toLowerCase()} page.</p>
-                    </div>
-                    <div className="rounded-full bg-background/60 px-2.5 py-1 text-xs text-muted-foreground">{bucketGoals.length}</div>
-                  </div>
-
-                  <div className="mt-4 flex items-center justify-between text-sm text-muted-foreground">
-                    <span>Manage goals</span>
-                    <span className="inline-flex items-center gap-1 text-primary transition-transform group-hover:translate-x-0.5">
-                      Open <ArrowRight className="h-4 w-4" />
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="space-y-4">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h2 className="text-xl font-semibold">All goals</h2>
-                <p className="text-sm text-muted-foreground">
-                  Showing {activeGroupFilter === "ALL" ? "all goals" : groupLabels[activeGroupFilter]}.
-                </p>
+          <section className="space-y-3" aria-label="Goal list">
+            <h2 className="text-lg font-semibold">Active goals <span className="ml-1 text-sm text-muted-foreground">{active.length}</span></h2>
+            {active.length === 0 && (
+              <div className="flex gap-3 rounded-2xl border border-dashed border-border/60 bg-muted/15 p-5">
+                <Target className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
+                <div>
+                  <p className="font-medium">{goals.length ? "No active goals in this view" : "What do you want to work toward?"}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{goals.length ? "Pick another time frame or add a goal." : "Try starting with something small, like 3 sketches in 7 days."}</p>
+                  {!showCreate && <Button className="mt-3" variant="outline" size="sm" onClick={() => setShowCreate(true)}>Create a goal</Button>}
+                </div>
               </div>
-              <span className="rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground">{visibleGoals.length} items</span>
-            </div>
-
-            <div className="space-y-3">
-              {isLoading ? (
-                <div className="rounded-2xl border border-border/60 bg-muted/15 px-4 py-8 text-center text-sm text-muted-foreground">Loading goals...</div>
-              ) : visibleGoals.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-border/60 bg-muted/10 px-4 py-8 text-center text-sm text-muted-foreground">No goals match this filter.</div>
-              ) : (
-                visibleGoals.map((goal) => <GoalProgressCard key={goal.id} goal={goal} onDelete={handleDeleteGoal} onUpdateProgress={handleUpdateProgress} />)
-              )}
-            </div>
-
-            <div className="flex flex-wrap gap-2 pt-1">
-              <button onClick={() => setActiveGroupFilter("ALL")} className={cn("rounded-md px-3 py-1.5 text-sm transition-colors", activeGroupFilter === "ALL" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/80")}>
-                All Goals
-              </button>
-              {groupOrder.map((type) => (
-                <button key={type} onClick={() => setActiveGroupFilter(type)} className={cn("rounded-md px-3 py-1.5 text-sm transition-colors", activeGroupFilter === type ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/80")}>
-                  {groupLabels[type]}
-                </button>
-              ))}
-            </div>
-          </div>
+            )}
+            <div className="grid gap-3 xl:grid-cols-2">{[...active, ...completed].map(renderCard)}</div>
+          </section>
         </>
       )}
-    </motion.div>
+    </motion.section>
   );
 }
