@@ -62,4 +62,3 @@ export function errorKind(status: number): "auth" | "conflict" | "offline" {
   if (status === 401 || status === 403) return "auth";
   return status >= 400 && status < 500 && ![408, 425, 429].includes(status) ? "conflict" : "offline";
 }
-

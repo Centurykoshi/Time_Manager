@@ -15,4 +15,3 @@ export function newTask(title: string): SharedTodo {
   return { id: crypto.randomUUID(), title, createdAt: new Date().toISOString(), isDone: false,
     completedAt: null, priority: "MEDIUM", difficulty: "EASY" };
 }
-

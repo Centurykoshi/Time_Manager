@@ -21,4 +21,3 @@ export function TaskSyncNotice({ sync }: { sync: ReturnType<typeof useTaskSync> 
     {blocked && <button type="button" onClick={discardBlocked} className="underline">Discard blocked edit</button>}
   </div>;
 }
-
